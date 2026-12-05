@@ -210,13 +210,9 @@ def task_dashboard(extra_args: list[str]) -> int:
     )
 
 
-def _not_implemented(phase: str) -> Callable[[list[str]], int]:
-    def _runner(extra_args: list[str]) -> int:
-        del extra_args
-        sys.stderr.write(f"Target scheduled for {phase}; not yet implemented.\n")
-        return 2
-
-    return _runner
+def task_finalize(extra_args: list[str]) -> int:
+    """Stamp candidate metadata, verify SUBMISSION.md, and tag submission commit."""
+    return _run([_python_exe(), "-m", "aegis.tools.finalize", *extra_args])
 
 
 TASKS: dict[str, Callable[[list[str]], int]] = {
@@ -238,7 +234,7 @@ TASKS: dict[str, Callable[[list[str]], int]] = {
     "report": task_report,
     "replay": task_replay,
     "dashboard": task_dashboard,
-    "finalize": _not_implemented("Phase P12"),
+    "finalize": task_finalize,
 }
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from aegis.tools.cleanup_audit import run_cleanup_audit
 from aegis.tools.verify_checks import (
     ROOT,
     CheckResult,
@@ -29,6 +30,24 @@ from aegis.tools.verify_gates import (
     check_v17_dashboard_integrity,
     check_v19_docs_present,
 )
+
+
+def check_v14_hygiene_audit() -> CheckResult:
+    """V14: Run repository hygiene audit (vulture, deptry, duplicates, line caps, orphans)."""
+    res = run_cleanup_audit(ROOT)
+    if not res.ok:
+        detail = (
+            f"vulture={len(res.vulture_findings)}, deptry={len(res.deptry_findings)}, "
+            f"dups={len(res.duplicate_files)}, oversized={res.oversized_src_files}, "
+            f"orphans={res.orphan_configs}"
+        )
+        return CheckResult("V14", "Hygiene audit", "FAIL", detail)
+    return CheckResult(
+        "V14",
+        "Hygiene audit",
+        "PASS",
+        f"0 dead symbols, 0 unused deps, 0 dups, 0 orphan configs ({res.files_scanned} files)",
+    )
 
 
 def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
@@ -63,7 +82,7 @@ def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
         check_v11_no_hardcoding_leakage(),
         check_v12_artifact_provenance(),
         check_v13_secrets_and_size(),
-        CheckResult("V14", "Hygiene audit", "SKIPPED", "Added in P11"),
+        check_v14_hygiene_audit(),
         check_v15_git_and_deadline(),
         check_v16_readme_command(),
         check_v17_dashboard_integrity(),

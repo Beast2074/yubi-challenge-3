@@ -72,6 +72,9 @@ files = ["src"]
 module = ["scipy", "scipy.*", "sklearn", "sklearn.*"]
 ignore_missing_imports = true
 
+[tool.deptry.per_rule_ignores]
+DEP002 = ["cmaes", "optuna", "scipy"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

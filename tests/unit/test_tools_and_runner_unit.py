@@ -62,13 +62,12 @@ def test_tasks_dispatch_and_error_paths(monkeypatch: pytest.MonkeyPatch) -> None
     with pytest.raises(SystemExit) as exc2:
         tasks.main([])
     assert exc2.value.code == 2
-    assert tasks._not_implemented("Phase P99")([]) == 2
     assert Path(tasks._python_exe()).exists()
     seen: list[list[str]] = []
     monkeypatch.setattr(tasks, "_run", lambda cmd: (seen.append(cmd), 0)[1])
-    for name in ("lint", "report", "dashboard", "replay", "bench", "stress", "full"):
+    for name in ("lint", "report", "dashboard", "replay", "bench", "stress", "full", "finalize"):
         assert tasks.main([name]) == 0
-    assert len(seen) == 9
+    assert len(seen) == 10
 
 
 def test_generate_reports_cli_tmp_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
