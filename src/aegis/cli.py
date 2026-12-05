@@ -108,9 +108,10 @@ def run(
     )
     gov_ks = agent.gov_state.kill_switch
     tox = agent.policy.toxicity
+    adapt = agent.last_adaptation
 
     result = {
-        "phase": "P5",
+        "phase": "P6",
         "status": "ok",
         "run_name": cfg.run_name,
         "master_seed": cfg.master_seed,
@@ -129,6 +130,11 @@ def run(
         "tox_tier": (agent.last_decision.tox_tier if agent.last_decision is not None else "OFF"),
         "tox_matured_count": tox.matured_count if tox is not None else 0,
         "tox_ece": round(tox.last_ece, 6) if tox is not None else 0.0,
+        "adapt_arm_id": adapt.arm.arm_id if adapt is not None else 2,
+        "adapt_regime": adapt.regime if adapt is not None else "NORMAL",
+        "adapt_spread_mult": round(adapt.spread_mult, 4) if adapt is not None else 1.0,
+        "adapt_uptime": round(adapt.rolling_uptime, 4) if adapt is not None else 1.0,
+        "adapt_cusum_resets": adapt.cusum_resets if adapt is not None else 0,
         "mean_markout_200ms": round(ep.mean_markout_200ms, 6),
         "mean_markout_1s": round(ep.mean_markout_1s, 6),
         "mean_markout_5s": round(ep.mean_markout_5s, 6),

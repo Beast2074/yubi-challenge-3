@@ -66,6 +66,10 @@ class PolicyDecision:
     tox_tier: str = "OFF"
     bid_pulled: bool = False
     ask_pulled: bool = False
+    arm_id: int = 2
+    regime: str = "NORMAL"
+    spread_mult: float = 1.0
+    matured_markouts_ticks: tuple[float, ...] = ()
 
 
 class AegisPolicy:
@@ -164,7 +168,18 @@ class AegisPolicy:
             return True, pulled_since_ns
         return False, 0
 
-    def decide(self, snap: BookSnapshot, *, inventory: int) -> PolicyDecision:
+    def decide(
+        self,
+        snap: BookSnapshot,
+        *,
+        inventory: int,
+        gamma_mult: float = 1.0,
+        toxicity_aggr: float = 1.0,
+        spread_mult: float = 1.0,
+        enforce_uptime_floor: bool = False,
+        arm_id: int = 2,
+        regime: str = "NORMAL",
+    ) -> PolicyDecision:
         """Compute causal two-sided quotes from current book snapshot and inventory."""
         if self._last_quote_ns > 0 and snap.ts_sim_ns > self._last_quote_ns:
             dwell_s = (snap.ts_sim_ns - self._last_quote_ns) / 1_000_000_000.0
@@ -177,24 +192,27 @@ class AegisPolicy:
                     depth_price=self._last_ask_depth, filled=False, dwell_s=dwell_s
                 )
 
+        matured_ticks: list[float] = []
         if self.toxicity is not None and snap.bids and snap.asks:
             cur_mid = 0.5 * (snap.bids[0].price + snap.asks[0].price)
             for mo_side, mo_val in self.toxicity.poll_matured(
                 ts_sim_ns=snap.ts_sim_ns, current_mid=cur_mid
             ):
                 self.features.on_matured_markout(side=mo_side, markout=mo_val)
+                matured_ticks.append(mo_val / max(1e-9, self.config.tick_size))
 
         self.features.on_book(snap)
         feat = self.features.snapshot_features(snap)
         fv = self.fairvalue.update(snap, feat)
         intens = self.intensity.estimate()
+        eff_gamma = max(1e-4, self.config.gamma * gamma_mult)
 
         if self.config.mode == "AS":
             _, d_b, d_a = avellaneda_stoikov_offsets(
                 s_hat=fv.s_hat,
                 inventory=inventory,
                 sigma=fv.sigma_hat,
-                gamma=self.config.gamma,
+                gamma=eff_gamma,
                 k=0.5 * (intens.k_bid + intens.k_ask),
                 tau_s=self.config.tau_s,
             )
@@ -202,7 +220,7 @@ class AegisPolicy:
             d_b, d_a, _ = glft_offsets(
                 inventory=inventory,
                 sigma=fv.sigma_hat,
-                gamma=self.config.gamma,
+                gamma=eff_gamma,
                 a_bid=intens.a_bid,
                 k_bid=intens.k_bid,
                 a_ask=intens.a_ask,
@@ -215,7 +233,6 @@ class AegisPolicy:
         if self.config.use_toxicity and self.toxicity is not None:
             tox_pred: ToxicityPrediction = self.toxicity.predict(feat)
             p_bid, p_ask, tox_tier = tox_pred.p_bid, tox_pred.p_ask, tox_pred.tier
-            # Excess toxicity above benign baseline (0.30) avoids taxing pure noise fills
             excess_b = max(0.0, p_bid - 0.30) / 0.70
             excess_a = max(0.0, p_ask - 0.30) / 0.70
             adv_move = max(
@@ -224,8 +241,8 @@ class AegisPolicy:
                 * (self.config.toxicity_theta_ticks * self.config.tick_size + 0.5 * fv.sigma_hat),
             )
             # Glosten-Milgrom toxicity spread premium & exponential size scaling
-            d_b += excess_b * adv_move
-            d_a += excess_a * adv_move
+            d_b += excess_b * adv_move * toxicity_aggr
+            d_a += excess_a * adv_move * toxicity_aggr
             bid_lots = max(
                 1,
                 round(self.config.quote_lots * math.exp(-self.config.size_scaling_beta * excess_b)),
@@ -251,15 +268,21 @@ class AegisPolicy:
                 if p_bid > p_ask or (abs(p_bid - p_ask) <= 1e-9 and inventory >= 0):
                     self._ask_pulled = False
                     self._ask_pulled_ns = 0
-                    d_a += adv_move
+                    d_a += adv_move * toxicity_aggr
                 else:
                     self._bid_pulled = False
                     self._bid_pulled_ns = 0
-                    d_b += adv_move
+                    d_b += adv_move * toxicity_aggr
+            if enforce_uptime_floor:
+                self._bid_pulled = False
+                self._ask_pulled = False
             if self._bid_pulled:
                 bid_lots = 0
             if self._ask_pulled:
                 ask_lots = 0
+
+        d_b *= max(0.5, spread_mult)
+        d_a *= max(0.5, spread_mult)
 
         target = snap_and_sanitize_quotes(
             s_hat=fv.s_hat,
@@ -300,4 +323,8 @@ class AegisPolicy:
             tox_tier=tox_tier,
             bid_pulled=self._bid_pulled,
             ask_pulled=self._ask_pulled,
+            arm_id=arm_id,
+            regime=regime,
+            spread_mult=spread_mult,
+            matured_markouts_ticks=tuple(matured_ticks),
         )

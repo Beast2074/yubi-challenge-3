@@ -28,6 +28,7 @@ from aegis.risk.governor import (
     evaluate_risk,
     initial_governor_state,
 )
+from aegis.strategy.bandit import AdaptationDecision, AdaptiveController
 from aegis.strategy.policy import AegisPolicy, PolicyConfig, PolicyDecision
 from aegis.toxicity.model import (
     OnlineToxicityEstimator,
@@ -81,6 +82,8 @@ class AegisAgent(BaseAgent):
         policy_config: PolicyConfig | None = None,
         use_toxicity: bool = True,
         toxicity_weights: ToxicityWeights | None = None,
+        enable_bandit: bool = True,
+        enable_pi: bool = True,
     ) -> None:
         super().__init__(agent_id, rng)
         self.config = config
@@ -120,6 +123,13 @@ class AegisAgent(BaseAgent):
             else None
         )
         self.policy = AegisPolicy(p_cfg, toxicity_estimator=tox_est)
+        self.controller = AdaptiveController(
+            rng,
+            window_sim_seconds=config.agent.bandit_window_sim_seconds,
+            fill_rate_band_per_min=config.agent.fill_rate_band_per_min,
+            enable_bandit=enable_bandit,
+            enable_pi=enable_pi,
+        )
         self.fsm = OrderFSM(ghost_grace_ns=50_000_000)
         self.ledger = PositionLedger(starting_capital=self.starting_capital)
         self.gov_state: GovernorState = initial_governor_state(
@@ -128,6 +138,7 @@ class AegisAgent(BaseAgent):
         self.last_md_ns: int = 0
         self.last_decision: PolicyDecision | None = None
         self.last_governor: GovernorDecision | None = None
+        self.last_adaptation: AdaptationDecision | None = None
         self.decisions_count: int = 0
         self.risk_reasons_seen: list[str] = []
 
@@ -147,6 +158,7 @@ class AegisAgent(BaseAgent):
         self.fsm.on_fill(fill)
         if applied:
             self.policy.observe_own_fill(fill)
+            self.controller.observe_fill_for_window()
 
     def on_reject(self, order: Order) -> None:
         """Clear rejected pending orders promptly from OMS exposure."""
@@ -202,13 +214,39 @@ class AegisAgent(BaseAgent):
         del oracle
         self.last_md_ns = max(self.last_md_ns, view.ts_sim_ns)
         recon = self.fsm.reconcile(view.resting_orders, ts_sim_ns=ts_ns)
-        pol_dec = self.policy.decide(view.snapshot, inventory=self.ledger.inventory)
+        ref_price = view.mid_price if view.mid_price is not None else view.last_mid_price
+        equity = self.ledger.equity(ref_price)
+
+        last_dec = self.last_decision
+        adapt = self.controller.step(
+            ts_sim_ns=ts_ns,
+            equity=equity,
+            inventory=self.ledger.inventory,
+            sigma_hat=last_dec.fair_value.sigma_hat if last_dec else view.tick_size,
+            tick_size=view.tick_size,
+            vol_ratio=last_dec.features.vol_ratio if last_dec else 1.0,
+            p_tox_max=max(last_dec.p_tox_bid, last_dec.p_tox_ask) if last_dec else 0.0,
+            spread_z=last_dec.features.spread_z if last_dec else 0.0,
+            quoting_active=len(view.resting_orders) > 0,
+        )
+        self.last_adaptation = adapt
+
+        pol_dec = self.policy.decide(
+            view.snapshot,
+            inventory=self.ledger.inventory,
+            gamma_mult=adapt.arm.gamma_mult,
+            toxicity_aggr=adapt.arm.toxicity_aggr,
+            spread_mult=adapt.spread_mult,
+            enforce_uptime_floor=adapt.enforce_uptime_floor,
+            arm_id=adapt.arm.arm_id,
+            regime=adapt.regime,
+        )
+        for mo_t in pol_dec.matured_markouts_ticks:
+            self.controller.record_matured_markout_ticks(mo_t)
         self.last_decision = pol_dec
         self.decisions_count += 1
 
         passive_quote = _passive_sanitize(pol_dec, view)
-        ref_price = view.mid_price if view.mid_price is not None else view.last_mid_price
-        equity = self.ledger.equity(ref_price)
         rest_bid = self._single_resting(view.resting_orders, Side.BUY)
         rest_ask = self._single_resting(view.resting_orders, Side.SELL)
 
