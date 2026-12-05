@@ -147,12 +147,16 @@ def test_cli_warmup_and_run(tmp_path: Path) -> None:
             "--config",
             str(REPO_ROOT / "configs" / "quick.yaml"),
             "--set",
-            "risk.q_max=30",
+            "risk.q_max=20",
+            "--set",
+            "scenario.episode_seconds=30",
             "--output-dir",
             str(out_dir),
         ],
     )
     assert res_run.exit_code == 0, res_run.output
     summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
-    assert summary["phase"] == "P0"
-    assert summary["status"] == "scaffold_ready"
+    assert summary["status"] == "ok"
+    assert summary["q_max"] == 20
+    assert abs(summary["final_inventory"]) <= 20
+    assert summary["fill_count"] > 0

@@ -9,6 +9,7 @@ from aegis.tools.verify_checks import (
     CheckResult,
     check_v01_layout,
     check_v03_pinning,
+    check_v05_one_command_run,
     check_v06_determinism,
     check_v08_lint_types,
 )
@@ -19,7 +20,7 @@ def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
     if docker_only:
         return [
             CheckResult("V04", "Clean-room Docker build", "SKIPPED", "Automated in P8/P10"),
-            CheckResult("V05", "One-command run", "SKIPPED", "Added in P4/P7"),
+            check_v05_one_command_run(),
             check_v06_determinism(),
         ]
 
@@ -28,7 +29,7 @@ def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
         CheckResult("V02", "SUBMISSION.md schema", "SKIPPED", "Added in P8"),
         check_v03_pinning(),
         CheckResult("V04", "Clean-room Docker build", "SKIPPED", "Automated in P8/P10"),
-        CheckResult("V05", "One-command run", "SKIPPED", "Added in P4/P7"),
+        check_v05_one_command_run(),
         check_v06_determinism(),
         CheckResult("V07", "Test suite & coverage", "SKIPPED", "Coverage gate added in P7/P8"),
         check_v08_lint_types(),
@@ -36,7 +37,7 @@ def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
             "V09",
             "Invariant coverage",
             "SKIPPED",
-            "Full INV-01..14 gate in P8 (7/14 passing: INV-03,04,05,09,10,11,13)",
+            "Full INV-01..14 gate in P8 (12/14 passing: INV-01..11,13)",
         ),
         CheckResult("V10", "Stress and adversarial", "SKIPPED", "Added in P7"),
         CheckResult("V11", "No hardcoding / leakage", "SKIPPED", "AST boundary gate in P5/P8"),

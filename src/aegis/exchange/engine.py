@@ -265,6 +265,18 @@ class Arena:
         )
         for fill in res.fills:
             self._emit_fill(fill)
+        if not res.accepted:
+            listener = self._listeners.get(arrived_order.agent_id)
+            if listener is not None:
+                self._market_seq += 1
+                listener(
+                    MarketEvent(
+                        kind=EventKind.REJECT,
+                        seq=self._market_seq,
+                        ts_sim_ns=ts_ns,
+                        payload=arrived_order,
+                    )
+                )
 
     def _handle_cancel(self, cmd: CancelCommand, ts_ns: int) -> None:
         res = self.book.cancel(cmd.order_id)

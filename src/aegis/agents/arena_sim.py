@@ -27,7 +27,7 @@ from aegis.agents.quote_stuffer import QuoteStuffer
 from aegis.agents.sweeper import Sweeper
 from aegis.core.config import ScenarioConfig
 from aegis.core.rng import RngStreams
-from aegis.core.types import Fill, MarketEvent, Order, OrderType, Side
+from aegis.core.types import EventKind, Fill, MarketEvent, Order, OrderType, Side
 from aegis.exchange.engine import Arena, LatencyModel
 from aegis.exchange.journal import ExchangeAccount
 from aegis.world.flow import HawkesProcess, generate_poisson_arrivals_ns
@@ -171,6 +171,8 @@ def _register_world_agents(
         if isinstance(ev.payload, Fill):
             subject_fills.append(ev.payload)
             subject_agent.on_fill(ev.payload)
+        elif ev.kind == EventKind.REJECT and isinstance(ev.payload, Order):
+            subject_agent.on_reject(ev.payload)
 
     arena.register_agent(
         subject_agent.agent_id,

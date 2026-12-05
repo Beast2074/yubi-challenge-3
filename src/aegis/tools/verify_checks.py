@@ -6,9 +6,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+import orjson
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -244,6 +247,45 @@ def check_v03_pinning() -> CheckResult:
         "PASS",
         "Exact == pins, universal uv.lock, 3 sha256-hashed locks, and pinned Dockerfile verified",
     )
+
+
+def check_v05_one_command_run() -> CheckResult:
+    """V05: Execute quick config end-to-end twice and verify determinism and risk bounds."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        dir_a = tmp_path / "run_a"
+        dir_b = tmp_path / "run_b"
+        for out_dir in (dir_a, dir_b):
+            proc = run_cmd(
+                [
+                    sys.executable,
+                    "-m",
+                    "aegis.cli",
+                    "run",
+                    "--config",
+                    "configs/quick.yaml",
+                    "--output-dir",
+                    str(out_dir),
+                ]
+            )
+            if proc.returncode != 0:
+                return CheckResult("V05", "One-command run", "FAIL", proc.stderr.strip()[:200])
+
+        sa = orjson.loads((dir_a / "summary.json").read_bytes())
+        sb = orjson.loads((dir_b / "summary.json").read_bytes())
+        if sa["journal_hash"] != sb["journal_hash"] or sa["state_hash"] != sb["state_hash"]:
+            return CheckResult("V05", "One-command run", "FAIL", "Repeated quick runs diverged")
+        if abs(int(sa["final_inventory"])) > int(sa["q_max"]) or int(sa["fill_count"]) <= 0:
+            return CheckResult("V05", "One-command run", "FAIL", f"Invalid summary bounds: {sa}")
+        return CheckResult(
+            "V05",
+            "One-command run",
+            "PASS",
+            (
+                f"Deterministic CLI run (fills={sa['fill_count']}, "
+                f"pnl={sa['pnl']}, hash={sa['state_hash'][:12]}...)"
+            ),
+        )
 
 
 def check_v06_determinism() -> CheckResult:

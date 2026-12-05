@@ -121,6 +121,10 @@ class BaseAgent(ABC):
         """Observe public trade notification from taker match (default no-op)."""
         del trade
 
+    def on_reject(self, order: Order) -> None:
+        """Observe exchange order rejection notification (default no-op)."""
+        del order
+
     @abstractmethod
     def on_step(
         self,
