@@ -27,7 +27,7 @@ from aegis.agents.quote_stuffer import QuoteStuffer
 from aegis.agents.sweeper import Sweeper
 from aegis.core.config import ScenarioConfig
 from aegis.core.rng import RngStreams
-from aegis.core.types import Fill, Order, OrderType, Side
+from aegis.core.types import Fill, MarketEvent, Order, OrderType, Side
 from aegis.exchange.engine import Arena, LatencyModel
 from aegis.exchange.journal import ExchangeAccount
 from aegis.world.flow import HawkesProcess, generate_poisson_arrivals_ns
@@ -166,13 +166,18 @@ def _register_world_agents(
     """Instantiate and register subject, noise, enabled adversaries, and rival MMs."""
     adv_cfg = load_adversaries_config()
     base_cfg = load_baselines_config()
+
+    def _on_subject_event(ev: MarketEvent) -> None:
+        if isinstance(ev.payload, Fill):
+            subject_fills.append(ev.payload)
+            subject_agent.on_fill(ev.payload)
+
     arena.register_agent(
         subject_agent.agent_id,
         latency=LatencyModel(scenario.our_latency_us_median, scenario.our_latency_sigma),
-        on_event=lambda ev: (
-            subject_fills.append(ev.payload) if isinstance(ev.payload, Fill) else None
-        ),
+        on_event=_on_subject_event,
     )
+    arena.set_trade_listener(subject_agent.on_trade)
     agents: dict[str, tuple[BaseAgent, bool]] = {subject_agent.agent_id: (subject_agent, False)}
     arena.register_agent("noise", latency=LatencyModel(250.0, 0.35))
     agents["noise"] = (

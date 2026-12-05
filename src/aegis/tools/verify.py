@@ -36,7 +36,7 @@ def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
             "V09",
             "Invariant coverage",
             "SKIPPED",
-            "Full INV-01..14 gate in P8 (4/14 passing: INV-03,04,11,13)",
+            "Full INV-01..14 gate in P8 (7/14 passing: INV-03,04,05,09,10,11,13)",
         ),
         CheckResult("V10", "Stress and adversarial", "SKIPPED", "Added in P7"),
         CheckResult("V11", "No hardcoding / leakage", "SKIPPED", "AST boundary gate in P5/P8"),

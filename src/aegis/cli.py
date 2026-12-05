@@ -16,6 +16,7 @@ from aegis.core.config import load_config
 from aegis.core.hashing import hash_object
 from aegis.core.rng import RngStreams
 from aegis.obs.logging import configure_logging
+from aegis.strategy.features import _imbalance_from_sums, _ring_push_signed
 
 app = typer.Typer(
     name="aegis",
@@ -42,6 +43,9 @@ def warmup() -> None:
 
     sample = np.ones(16, dtype=np.float64)
     result = _warmup_kernel(sample)
+    ring_buf = np.zeros(8, dtype=np.float64)
+    _ring_push_signed(ring_buf, 0, 0, 0.0, 0.0, 1.0)
+    _imbalance_from_sums(1.0, 2.0)
     summary = {
         "aegis_version": __version__,
         "numpy": np.__version__,

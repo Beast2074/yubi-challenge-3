@@ -117,6 +117,10 @@ class BaseAgent(ABC):
         """Observe own fill notification (default no-op)."""
         del fill
 
+    def on_trade(self, trade: Fill) -> None:
+        """Observe public trade notification from taker match (default no-op)."""
+        del trade
+
     @abstractmethod
     def on_step(
         self,

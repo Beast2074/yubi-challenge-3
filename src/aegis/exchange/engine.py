@@ -134,6 +134,11 @@ class Arena:
         self._agent_latencies: dict[str, LatencyModel] = {}
         self._agent_rngs: dict[str, np.random.Generator] = {}
         self._listeners: dict[str, Callable[[MarketEvent], None]] = {}
+        self._trade_listener: Callable[[Fill], None] | None = None
+
+    def set_trade_listener(self, on_trade: Callable[[Fill], None] | None) -> None:
+        """Register an observer callback notified once per match via the taker fill."""
+        self._trade_listener = on_trade
 
     def register_agent(
         self,
@@ -204,6 +209,8 @@ class Arena:
         self._push(ts_ns, CallbackEvent(callback=callback))
 
     def _emit_fill(self, fill: Fill) -> None:
+        if not fill.is_maker and self._trade_listener is not None:
+            self._trade_listener(fill)
         listener = self._listeners.get(fill.agent_id)
         if listener is not None:
             self._market_seq += 1

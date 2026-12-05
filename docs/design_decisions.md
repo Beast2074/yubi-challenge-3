@@ -23,6 +23,9 @@ Rather than using VPIN—whose predictive signal is largely mechanical with volu
 ### ADR-007: Determinism, Event Sourcing & Artifact-Backed Reporting
 All randomness flows from `numpy.random.Generator(PCG64)` streams spawned hierarchically via `SeedSequence` from a single master seed; wall-clock reads are forbidden in simulation and strategy code (an injected `Clock` provides deterministic simulated nanoseconds). Exchange state transitions write to an append-only event-sourced journal with rolling state hashes so replay reproduces byte-identical states. Every numerical claim in `README.md`, `SUBMISSION.md`, and the static HTML/Plotly.js `dashboard/` is generated exclusively from `artifacts/*.json` outputs and guarded by an automated number-provenance check.
 
+### ADR-008: GLFT Asymptotic Region of Validity & Precision-Weighted Microprice
+For bounded inventory `q in [-Q, Q]`, `glft_offsets` matches the exact backward HJB matrix-exponential solution `scipy.linalg.expm(M * tau) @ ones` within `< 3%` in the long-horizon interior regime (`c * k < 0.25`, `|q| <= Q / 4`, `tau_s >= 180s`), while diverging cleanly near absorbing boundaries `|q| -> Q` or short horizons `tau_s -> 0`. In multi-agent simulations where wide passive rival quotes can leave transient thin-book gaps (`spread > 4 * tick_size`), `FairValueEstimator` blends raw microprice against `last_price` with inverse-variance spread weighting `w = min(1, (4 * tick_size / spread)^2)` (`0.02` when one-sided) so quoting anchors do not chase transient book-hole teleports.
+
 ---
 
 ## Phase-by-Phase Execution Plan (P0–P12)
