@@ -15,3 +15,15 @@ This file records genuine defects, incorrect assumptions, or flawed logic introd
 - **How it was detected:** `tests/adversarial/test_adversaries.py` failed on 5 of 6 adversaries (`mean_mo = +0.0036` to `+0.010`), and inspecting per-fill diagnostics revealed `mid1s = 100.0000` pinned despite `fv+1s = 100.12`.
 - **Fix:** Staggered agent wakeup phases deterministically across `[0, step_ns)` in `arena_sim.py` and `test_adversaries.py`, and cancelled bootstrap seed liquidity at `t = 500ms`.
 - **Regression guard:** `tests/adversarial/test_adversaries.py` verifying every adversary produces strictly negative 1s markout with 95% bootstrap CI excluding zero.
+
+
+## Incident 3 (Phases P5–P7): `OrderFSM` `O(N_total)` Scan, 1-Tick `s_hat` Negative Clamp, and Uptime-Floor Masking in `ood_stress`
+- **What was observed:**
+  1. `OrderFSM.active_orders()` iterated all historical orders (`O(N_total)`), slowing 1,800s stress episodes to `122.25s`.
+  2. Extreme simulated downward price moves drove `microprice` to the `1 * tick_size` floor while `alpha` was slightly negative (`s_hat = -0.003 <= 0`), failing `s_hat > 0` strategy parity sanity checks.
+  3. `FillRatePIController.enforce_uptime_floor()` checked `rolling_uptime < 0.70` unconditionally, overriding Glosten-Milgrom single-side protective pulls during `ood_stress` even while the agent was already executing 400+ fills/min.
+- **Root-Cause Fixes:**
+  1. Partitioned `OrderFSM` into `_active_orders` + bounded `_terminal_orders` (`1024`) + bounded `_seen_exec_ids` (`8192`), cutting 1,800s episode runtime by `5.1x` (`23.97s`).
+  2. Enforced `s_hat = max(self.tick_size, raw_micro + alpha)` in `src/aegis/strategy/fairvalue.py`.
+  3. Gated `enforce_uptime_floor()` on actual fill starvation (`last_fill_rate_per_min < lo_rate or rolling_uptime < 0.35`) in `src/aegis/strategy/bandit.py`.
+- **Regression guards:** `test_fairvalue_clamps_s_hat_strictly_above_zero_at_one_tick_floor` (`tests/unit/test_strategy_parity.py`), `test_risk_oms_invariants.py`, and `tests/unit/test_adaptation.py`.

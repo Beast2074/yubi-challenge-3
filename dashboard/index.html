@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AEGIS-MM — Adversarial Market-Making Evaluation Dashboard</title>
+  <script
+    src="https://cdn.plot.ly/plotly-2.35.2.min.js"
+    integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+  ></script>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131926;
+      --border: #232d42;
+      --text: #e6edf7;
+      --muted: #90a0b8;
+      --accent: #38bdf8;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      padding: 20px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #0f1522;
+    }
+    h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.88rem; margin-top: 2px; }
+    .badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: #172235;
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+    main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 48px; }
+    #error-banner {
+      display: none;
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--bad);
+      background: rgba(248, 113, 113, 0.12);
+      color: #fecaca;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-label { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value {
+      margin-top: 6px;
+      font-size: 1.35rem;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .kpi-sub { font-size: 0.76rem; color: var(--muted); margin-top: 4px; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(520px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 1rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .chart { width: 100%; height: 340px; }
+    .controls { display: flex; gap: 8px; align-items: center; font-size: 0.84rem; color: var(--muted); }
+    select {
+      background: #0f1522;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin-top: 8px; }
+    th, td {
+      padding: 7px 9px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: var(--muted); font-weight: 600; font-family: inherit; }
+    tr:hover { background: rgba(56, 189, 248, 0.06); }
+    .good { color: var(--good); }
+    .bad { color: var(--bad); }
+    footer {
+      max-width: 1400px;
+      margin: 0 auto 24px;
+      padding: 0 24px;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+    @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>AEGIS-MM Evaluation Explorer</h1>
+      <div class="subtitle" id="meta-line">Loading verified evaluation artifacts...</div>
+    </div>
+    <div class="badge" id="env-badge">Pending artifact load</div>
+  </header>
+
+  <main>
+    <div id="error-banner"></div>
+    <section class="kpi-grid" id="kpi-grid"></section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>
+          <span>Held-Out Scenario Benchmarks (200 Seeds)</span>
+          <span class="controls">
+            <label for="scen-metric">Metric</label>
+            <select id="scen-metric">
+              <option value="cross_seed_sharpe">Cross-Seed Sharpe</option>
+              <option value="mean_pnl">Mean PnL</option>
+              <option value="median_pnl">Median PnL</option>
+              <option value="mean_markout_1s">1s Markout</option>
+              <option value="worst_max_dd_pct">Worst Drawdown %</option>
+            </select>
+          </span>
+        </h2>
+        <div id="chart-scenarios" class="chart"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Scenario PnL Distribution (A5 Held-Out Seeds)</span>
+        </h2>
+        <div id="chart-dist" class="chart"></div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2><span>Component Ablation (A0 -> A5, Paired n=240)</span></h2>
+        <div id="chart-ablation" class="chart"></div>
+        <div id="table-paired"></div>
+      </div>
+
+      <div class="card">
+        <h2><span>Markout Horizon Profile & Toxicity Calibration</span></h2>
+        <div id="chart-markouts" class="chart"></div>
+        <div id="chart-calibration" class="chart"></div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2><span>Multi-Maker Rival League (60 Episodes)</span></h2>
+        <div id="chart-league" class="chart"></div>
+        <div id="table-league"></div>
+      </div>
+
+      <div class="card">
+        <h2><span>INV-14 Latency SLA & 3x Stress / Replay Audits</span></h2>
+        <div id="chart-latency" class="chart"></div>
+        <div id="table-stress"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="footer-provenance"></footer>
+  <script src="./app.js"></script>
+</body>
+</html>

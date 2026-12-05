@@ -198,6 +198,18 @@ def task_replay(extra_args: list[str]) -> int:
     return _run([_python_exe(), "-m", "aegis.eval.runner", "replay", *extra_args])
 
 
+def task_report(extra_args: list[str]) -> int:
+    """Generate `README.md`, `SUBMISSION.md`, and dashboard JSON strictly from artifacts."""
+    return _run([_python_exe(), "-m", "aegis.tools.generate_reports", "--mode", "all", *extra_args])
+
+
+def task_dashboard(extra_args: list[str]) -> int:
+    """Refresh static dashboard JSON data from verified evaluation artifacts."""
+    return _run(
+        [_python_exe(), "-m", "aegis.tools.generate_reports", "--mode", "dashboard", *extra_args]
+    )
+
+
 def _not_implemented(phase: str) -> Callable[[list[str]], int]:
     def _runner(extra_args: list[str]) -> int:
         del extra_args
@@ -223,9 +235,9 @@ TASKS: dict[str, Callable[[list[str]], int]] = {
     "bench": task_bench,
     "stress": task_stress,
     "full": task_full,
-    "report": _not_implemented("Phase P8"),
+    "report": task_report,
     "replay": task_replay,
-    "dashboard": _not_implemented("Phase P8"),
+    "dashboard": task_dashboard,
     "finalize": _not_implemented("Phase P12"),
 }
 

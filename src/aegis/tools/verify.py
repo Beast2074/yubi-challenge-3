@@ -6,6 +6,7 @@ import argparse
 import sys
 
 from aegis.tools.verify_checks import (
+    ROOT,
     CheckResult,
     check_v01_layout,
     check_v03_pinning,
@@ -17,47 +18,62 @@ from aegis.tools.verify_checks import (
     check_v12_artifact_provenance,
     check_v20_benchmarks,
 )
+from aegis.tools.verify_gates import (
+    check_v02_submission_md,
+    check_v04_clean_docker_build,
+    check_v09_invariant_coverage,
+    check_v11_no_hardcoding_leakage,
+    check_v13_secrets_and_size,
+    check_v15_git_and_deadline,
+    check_v16_readme_command,
+    check_v17_dashboard_integrity,
+    check_v19_docs_present,
+)
 
 
 def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
     """Run all implemented verification gates for the current build phase."""
     if docker_only:
         return [
-            CheckResult("V04", "Clean-room Docker build", "SKIPPED", "Automated in P8/P10"),
+            check_v04_clean_docker_build(),
             check_v05_one_command_run(),
             check_v06_determinism(),
         ]
 
+    junit_v07 = ROOT / "artifacts" / "junit_v07.xml"
+    junit_perf = ROOT / "artifacts" / "junit_v07_perf.xml"
+    for p in (junit_v07, junit_perf):
+        if p.exists():
+            p.unlink()
+
+    v07 = check_v07_tests_and_coverage()
     return [
         check_v01_layout(),
-        CheckResult("V02", "SUBMISSION.md schema", "SKIPPED", "Added in P8"),
+        check_v02_submission_md(),
         check_v03_pinning(),
-        CheckResult("V04", "Clean-room Docker build", "SKIPPED", "Automated in P8/P10"),
+        check_v04_clean_docker_build(),
         check_v05_one_command_run(),
         check_v06_determinism(),
-        check_v07_tests_and_coverage(),
+        v07,
         check_v08_lint_types(),
-        CheckResult(
-            "V09",
-            "Invariant coverage",
-            "SKIPPED",
-            "Automated INV-01..14 marker gate in P8 (14/14 passing: INV-01..14)",
+        check_v09_invariant_coverage(
+            junit_xml_paths=[p for p in (junit_v07, junit_perf) if p.is_file()] or None
         ),
         check_v10_stress_adversarial(),
-        CheckResult("V11", "No hardcoding / leakage", "SKIPPED", "AST boundary gate in P8"),
+        check_v11_no_hardcoding_leakage(),
         check_v12_artifact_provenance(),
-        CheckResult("V13", "Secrets and size", "SKIPPED", "Added in P8"),
+        check_v13_secrets_and_size(),
         CheckResult("V14", "Hygiene audit", "SKIPPED", "Added in P11"),
-        CheckResult("V15", "Git state and deadline", "SKIPPED", "Added in P8/P12"),
-        CheckResult("V16", "README command works", "SKIPPED", "Added in P8"),
-        CheckResult("V17", "Dashboard integrity", "SKIPPED", "Added in P8"),
+        check_v15_git_and_deadline(),
+        check_v16_readme_command(),
+        check_v17_dashboard_integrity(),
         CheckResult(
             "V18",
             "Tournament adapter",
             "N/A",
             "Out of scope (tournament dropped; ExchangeGateway kept)",
         ),
-        CheckResult("V19", "Docs present", "SKIPPED", "Added in P8"),
+        check_v19_docs_present(),
         check_v20_benchmarks(),
     ]
 

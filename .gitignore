@@ -21,6 +21,7 @@ artifacts/quick/
 artifacts/bench/
 artifacts/stress/
 artifacts/coverage.json
+artifacts/junit_*.xml
 artifacts/verification/
 runs/
 *.log

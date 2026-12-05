@@ -338,24 +338,32 @@ def check_v06_determinism() -> CheckResult:
 
 
 def check_v07_tests_and_coverage() -> CheckResult:
-    """V07: Run pytest with branch coverage and assert passing suite >= 75% coverage."""
+    """V07: Run pytest with branch coverage (non-perf) + uninstrumented perf SLA checks."""
     py = sys.executable
     (ROOT / "artifacts").mkdir(parents=True, exist_ok=True)
     cov_path = ROOT / "artifacts" / "coverage.json"
+    junit_path = ROOT / "artifacts" / "junit_v07.xml"
+    junit_perf = ROOT / "artifacts" / "junit_v07_perf.xml"
     proc = run_cmd(
         [
             py,
             "-m",
             "pytest",
             "-q",
+            "--ignore=tests/perf",
             "--cov=src/aegis",
             "--cov-branch",
             f"--cov-report=json:{cov_path}",
+            f"--junitxml={junit_path}",
         ]
     )
     if proc.returncode != 0:
         tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-1]
         return CheckResult("V07", "Test suite & coverage", "FAIL", f"pytest failed: {tail}")
+    perf_proc = run_cmd([py, "-m", "pytest", "-q", "tests/perf", f"--junitxml={junit_perf}"])
+    if perf_proc.returncode != 0:
+        tail = (perf_proc.stdout + "\n" + perf_proc.stderr).strip().splitlines()[-1]
+        return CheckResult("V07", "Test suite & coverage", "FAIL", f"perf tests failed: {tail}")
     if not cov_path.is_file():
         return CheckResult("V07", "Test suite & coverage", "FAIL", "Missing coverage.json")
     cov_data = orjson.loads(cov_path.read_bytes())
