@@ -295,11 +295,12 @@ class FeatureTracker:
             self._cur_bucket_sell = 0.0
 
     def on_matured_markout(self, *, side: Side, markout: float) -> None:
-        """Update per-side EWMA markout strictly once a fill's horizon has matured."""
+        """Update per-side tick-normalized EWMA markout strictly post-horizon."""
+        mo_ticks = max(-10.0, min(10.0, markout / max(1e-9, self.tick_size)))
         if side == Side.BUY:
-            self._own_mo_bid = 0.85 * self._own_mo_bid + 0.15 * markout
+            self._own_mo_bid = 0.85 * self._own_mo_bid + 0.15 * mo_ticks
         else:
-            self._own_mo_ask = 0.85 * self._own_mo_ask + 0.15 * markout
+            self._own_mo_ask = 0.85 * self._own_mo_ask + 0.15 * mo_ticks
 
     def snapshot_features(self, snap: BookSnapshot) -> FeatureVector:
         """Compute current causal `FeatureVector` without reading beyond `snap.ts_sim_ns`."""

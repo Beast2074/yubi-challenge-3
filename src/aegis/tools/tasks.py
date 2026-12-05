@@ -170,6 +170,12 @@ def task_clean(extra_args: list[str]) -> int:
     return 0
 
 
+def task_train(extra_args: list[str]) -> int:
+    """Train leak-free Tier-1 toxicity model and offline Tier-2 benchmark."""
+    del extra_args
+    return _run([_python_exe(), "-m", "aegis.toxicity.trainer"])
+
+
 def _not_implemented(phase: str) -> Callable[[list[str]], int]:
     def _runner(extra_args: list[str]) -> int:
         del extra_args
@@ -191,7 +197,7 @@ TASKS: dict[str, Callable[[list[str]], int]] = {
     "verify": task_verify,
     "verify-docker": task_verify_docker,
     "clean": task_clean,
-    "train": _not_implemented("Phase P5"),
+    "train": task_train,
     "bench": _not_implemented("Phase P7"),
     "stress": _not_implemented("Phase P7"),
     "full": _not_implemented("Phase P7"),

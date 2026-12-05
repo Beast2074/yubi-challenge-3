@@ -26,6 +26,9 @@ All randomness flows from `numpy.random.Generator(PCG64)` streams spawned hierar
 ### ADR-008: GLFT Asymptotic Region of Validity & Precision-Weighted Microprice
 For bounded inventory `q in [-Q, Q]`, `glft_offsets` matches the exact backward HJB matrix-exponential solution `scipy.linalg.expm(M * tau) @ ones` within `< 3%` in the long-horizon interior regime (`c * k < 0.25`, `|q| <= Q / 4`, `tau_s >= 180s`), while diverging cleanly near absorbing boundaries `|q| -> Q` or short horizons `tau_s -> 0`. In multi-agent simulations where wide passive rival quotes can leave transient thin-book gaps (`spread > 4 * tick_size`), `FairValueEstimator` blends raw microprice against `last_price` with inverse-variance spread weighting `w = min(1, (4 * tick_size / spread)^2)` (`0.02` when one-sided) so quoting anchors do not chase transient book-hole teleports.
 
+### ADR-009: Side-Aligned Toxicity Features, Excess Glosten-Milgrom & Non-Silencing Pull
+`OnlineToxicityEstimator` transforms directional order-flow features (`ofi_norm`, `queue_imb`, `trade_imb`, net Hawkes excitation) by fill sign (`-1` bid / `+1` ask), normalizes own matured markouts into bounded ticks (`[-10, 10]`), and clamps standardized inputs `z` to `[-5, 5]` so OOD tick-size/volatility jumps (`5x` tick size) cannot destabilize online recalibration. Training (`tasks train`) enforces disjoint slices within `seeds_train` (`0..49` Round-1 probe, `200..249` Round-2 `A3` under-selection, `400..449` train-split calibration), achieves `tier1_auc=0.5792` vs `tier2_auc=0.5927` (`vpin_auc=0.475`) and `ECE=0.0833 -> 0.0056`. Glosten-Milgrom applies excess toxicity widening above benign baseline (`max(0, p_tox - 0.30) / 0.70`) and enforces at-most-one-side pull simultaneously so selective protection never starves uptime cleanly.
+
 ---
 
 ## Phase-by-Phase Execution Plan (P0–P12)

@@ -19,6 +19,7 @@ from aegis.core.hashing import hash_object
 from aegis.core.rng import RngStreams
 from aegis.obs.logging import configure_logging
 from aegis.strategy.features import _imbalance_from_sums, _ring_push_signed
+from aegis.toxicity.model import _linear_logit_numba, _sigmoid_scalar
 
 app = typer.Typer(
     name="aegis",
@@ -48,6 +49,8 @@ def warmup() -> None:
     ring_buf = np.zeros(8, dtype=np.float64)
     _ring_push_signed(ring_buf, 0, 0, 0.0, 0.0, 1.0)
     _imbalance_from_sums(1.0, 2.0)
+    _sigmoid_scalar(0.0)
+    _linear_logit_numba(sample, sample, sample, sample, 0.0)
     summary = {
         "aegis_version": __version__,
         "numpy": np.__version__,
@@ -104,9 +107,10 @@ def run(
         episode_seconds=cfg.scenario.episode_seconds,
     )
     gov_ks = agent.gov_state.kill_switch
+    tox = agent.policy.toxicity
 
     result = {
-        "phase": "mvp-1",
+        "phase": "P5",
         "status": "ok",
         "run_name": cfg.run_name,
         "master_seed": cfg.master_seed,
@@ -122,6 +126,9 @@ def run(
         "cancels_requested": agent.fsm.total_cancels_requested,
         "max_drawdown_pct": round(gov_ks.drawdown_pct, 6),
         "kill_switch_state": gov_ks.state.value,
+        "tox_tier": (agent.last_decision.tox_tier if agent.last_decision is not None else "OFF"),
+        "tox_matured_count": tox.matured_count if tox is not None else 0,
+        "tox_ece": round(tox.last_ece, 6) if tox is not None else 0.0,
         "mean_markout_200ms": round(ep.mean_markout_200ms, 6),
         "mean_markout_1s": round(ep.mean_markout_1s, 6),
         "mean_markout_5s": round(ep.mean_markout_5s, 6),

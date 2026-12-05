@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from aegis.agents.base import (
@@ -27,6 +29,15 @@ from aegis.risk.governor import (
     initial_governor_state,
 )
 from aegis.strategy.policy import AegisPolicy, PolicyConfig, PolicyDecision
+from aegis.toxicity.model import (
+    OnlineToxicityEstimator,
+    ToxicityWeights,
+    default_tier0_prior_weights,
+)
+
+DEFAULT_TOXICITY_WEIGHTS_PATH = (
+    Path(__file__).resolve().parents[3] / "configs" / "agents" / "toxicity_weights.json"
+)
 
 
 def _passive_sanitize(
@@ -68,6 +79,8 @@ class AegisAgent(BaseAgent):
         *,
         config: AegisConfig,
         policy_config: PolicyConfig | None = None,
+        use_toxicity: bool = True,
+        toxicity_weights: ToxicityWeights | None = None,
     ) -> None:
         super().__init__(agent_id, rng)
         self.config = config
@@ -82,8 +95,31 @@ class AegisAgent(BaseAgent):
             gamma=config.agent.gamma_prior_grid[min(1, len(config.agent.gamma_prior_grid) - 1)],
             vol_halflife_events=config.agent.ewma_vol_halflife_events,
             collar_ticks=config.risk.price_collar_ticks,
+            use_toxicity=use_toxicity,
+            theta_pull=config.agent.theta_pull,
+            theta_resume=config.agent.theta_resume,
+            toxicity_min_dwell_s=config.agent.toxicity_min_dwell_s,
+            size_scaling_beta=config.agent.size_scaling_beta,
+            toxicity_theta_ticks=config.agent.toxicity_theta_ticks,
         )
-        self.policy = AegisPolicy(p_cfg)
+        weights = toxicity_weights
+        if weights is None:
+            weights = (
+                ToxicityWeights.load(DEFAULT_TOXICITY_WEIGHTS_PATH)
+                if DEFAULT_TOXICITY_WEIGHTS_PATH.is_file()
+                else default_tier0_prior_weights()
+            )
+        tox_est = (
+            OnlineToxicityEstimator(
+                weights,
+                horizon_ms=config.agent.toxicity_horizon_ms,
+                theta_ticks=config.agent.toxicity_theta_ticks,
+                tick_size=config.scenario.tick_size,
+            )
+            if p_cfg.use_toxicity
+            else None
+        )
+        self.policy = AegisPolicy(p_cfg, toxicity_estimator=tox_est)
         self.fsm = OrderFSM(ghost_grace_ns=50_000_000)
         self.ledger = PositionLedger(starting_capital=self.starting_capital)
         self.gov_state: GovernorState = initial_governor_state(
@@ -136,7 +172,13 @@ class AegisAgent(BaseAgent):
                 self.fsm.mark_pending_cancel(o.order_id, ts_ns)
                 actions.append(CancelAction(order_id=o.order_id))
 
-    def _submit_spec(self, ts_ns: int, spec: ApprovedOrderSpec, actions: list[AgentAction]) -> None:
+    def _submit_spec(
+        self,
+        ts_ns: int,
+        spec: ApprovedOrderSpec,
+        actions: list[AgentAction],
+        pol_dec: PolicyDecision | None = None,
+    ) -> None:
         order: Order = self.make_order(
             side=spec.side,
             price=spec.price,
@@ -145,6 +187,10 @@ class AegisAgent(BaseAgent):
             ts_sim_ns=ts_ns,
         )
         self.fsm.register_submit(order)
+        if pol_dec is not None:
+            self.policy.record_submitted_order(
+                client_order_id=order.client_order_id, side=spec.side, decision=pol_dec
+            )
         actions.append(SubmitAction(order=order))
 
     def on_step(
@@ -210,12 +256,12 @@ class AegisAgent(BaseAgent):
             if gov.approved_bid is not None or not throttled:
                 self._cancel_side(ts_ns, view.resting_orders, Side.BUY, actions)
             if gov.approved_bid is not None:
-                self._submit_spec(ts_ns, gov.approved_bid, actions)
+                self._submit_spec(ts_ns, gov.approved_bid, actions, pol_dec)
 
         if not gov.keep_ask:
             if gov.approved_ask is not None or not throttled:
                 self._cancel_side(ts_ns, view.resting_orders, Side.SELL, actions)
             if gov.approved_ask is not None:
-                self._submit_spec(ts_ns, gov.approved_ask, actions)
+                self._submit_spec(ts_ns, gov.approved_ask, actions, pol_dec)
 
         return actions
