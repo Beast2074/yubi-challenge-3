@@ -43,7 +43,7 @@ def _extract_summary_distributions(results_path: Path) -> dict[str, dict[str, li
         )
         bucket["pnl"].append(round(float(row["pnl"]), 4))
         bucket["markout_1s"].append(round(float(row["mean_markout_1s"]), 6))
-        bucket["max_drawdown_pct"].append(round(float(row["max_drawdown_pct"]) * 100.0, 5))
+        bucket["max_drawdown_pct"].append(round(float(row["max_drawdown_pct"]), 5))
         bucket["uptime_pct"].append(round(float(row["uptime_fraction"]) * 100.0, 2))
     return by_scen
 

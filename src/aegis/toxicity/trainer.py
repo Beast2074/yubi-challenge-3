@@ -230,6 +230,7 @@ def train_and_calibrate(
     *,
     output_path: Path = DEFAULT_WEIGHTS_PATH,
     episode_seconds: int = 45,
+    extra_scenarios: list[ScenarioConfig] | None = None,
 ) -> ToxicityTrainMetrics:
     """Run two-round leak-free training strictly on `seeds_train` and export JSON weights."""
     cfg_raw = yaml.safe_load((REPO_ROOT / "configs" / "quick.yaml").read_text(encoding="utf-8"))
@@ -244,6 +245,8 @@ def train_and_calibrate(
         )
         for n in scen_names
     ]
+    if extra_scenarios:
+        scenarios.extend(extra_scenarios)
 
     # Strictly disjoint slices all within seeds_train [0, 999]:
     # [0..49] Round-1 probe | [200..249] Round-2 A3 | [400..449] Train-split cal

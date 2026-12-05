@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 full = [
+    "cmaes==0.13.1",
     "optuna==5.1.0",
     "scikit-learn==1.9.1",
     "scipy==1.18.1",

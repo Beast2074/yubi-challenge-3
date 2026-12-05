@@ -14,6 +14,10 @@ cloudpickle==3.1.3 \
     --hash=sha256:1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb \
     --hash=sha256:cbe9fde14429a5db009ea05ce94e5182cf998c97b96918d50c10f73f9c2f4f33
     # via joblib
+cmaes==0.13.1 \
+    --hash=sha256:5f56a9e8dd769ffd23ac2ad651979bdb6ca8846de60d97d03fe5ad8456c56c79 \
+    --hash=sha256:659881b1d574adf0b378448821e3da24a4f7b7a1989640cd902000c567897db5
+    # via aegis-mm
 colorama==0.4.6 ; sys_platform == 'win32' \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
@@ -94,6 +98,7 @@ numpy==2.5.5 \
     --hash=sha256:f6622e32cb46c60bee3b2c7dd7f5c22bdc86fcb8630336b4822ec81c3986111a
     # via
     #   aegis-mm
+    #   cmaes
     #   numba
     #   optuna
     #   scikit-learn

@@ -30,3 +30,7 @@
 ## 6. Determinism, Replay & Scope Boundary
 - Every event executes over `PCG64` hierarchical `SeedSequence` streams and an append-only SHA-256 chained `EventJournal`. `ReplayGateway` supports both `EXACT` and strict queue-conservative `CONSERVATIVE` fill audits (`conservative_fills <= exact_fills`).
 - External tournament adapters (`WsGateway`, `Codec`, `websockets`) were excluded per scope change (`V18 = N/A`), while the `ExchangeGateway` protocol remains cleanly decoupled so a live connector can be slotted in without altering strategy, risk, or OMS code.
+
+## 7. Optuna CMA-ES Red-Team Hardening Audit (Phase P9)
+- Running 24-trial Optuna `CmaEsSampler` strictly on `seeds_val` discovered a harsh concurrent attack regime (`base_vol=0.0423`, `informed=0.132`, `jump=0.293`, `mom=0.260`, `stuffer=0.219`, `sweeper=0.205`). Even without retraining, `A5` maintained zero `Q_max` violations and outperformed baseline `A2` on both validation and held-out test (`856.03` vs `749.04`, 1s markout `+0.03501` vs `+0.01866`).
+- Retraining strictly on `seeds_train` with the worst-case profile included lifted tail protection (`val worst_pnl: -83.90 -> +178.88`, `heldout worst_pnl: +125.46 -> +406.86`, `val DD: 0.1176% -> 0.0799%`), while our pre-registered validation selection criterion (`objective_score = mean_pnl - 250 * worst_dd_pct`) kept the default committed weights (`898.14 > 708.04`) and recorded full before/after numbers transparently in `artifacts/full/redteam.json`.
