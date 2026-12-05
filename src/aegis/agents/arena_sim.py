@@ -64,6 +64,10 @@ class WorldEpisodeResult:
     state_hash: str
     fill_records: tuple[EpisodeFillRecord, ...]
     accounts: dict[str, ExchangeAccount]
+    max_drawdown_pct: float = 0.0
+    max_abs_inventory: int = 0
+    mtm_sharpe: float = 0.0
+    cancels_sent: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +278,11 @@ def run_world_episode(
     last_mid_box = [scenario.initial_price]
     mid_times: list[int] = [0]
     mid_values: list[float] = [scenario.initial_price]
+    subj_equities: list[float] = [scenario.starting_capital]
+    subj_peak_eq = [scenario.starting_capital]
+    subj_max_dd = [0.0]
+    subj_max_inv = [0]
+    subj_cancels = [0]
 
     def _invoke(aid: str, a_ref: Arena) -> None:
         ts_ns = a_ref.clock.now_ns()
@@ -309,7 +318,19 @@ def run_world_episode(
                 lead_fundamental_price=fundamental.oracle_future_value(ts_ns, lead_ns),
                 recent_jump_ticks=fundamental.recent_jump_ticks(ts_ns, 200 * NS_PER_MS),
             )
-        _apply_actions(a_ref, aid, agent_obj.on_step(ts_ns, view, oracle))
+        acts = agent_obj.on_step(ts_ns, view, oracle)
+        if aid == subject_agent.agent_id:
+            eq_now = scenario.starting_capital + acc.cash + acc.inventory * last_mid_box[0]
+            subj_equities.append(eq_now)
+            if eq_now > subj_peak_eq[0]:
+                subj_peak_eq[0] = eq_now
+            dd_now = (subj_peak_eq[0] - eq_now) / max(1e-6, scenario.starting_capital) * 100.0
+            if dd_now > subj_max_dd[0]:
+                subj_max_dd[0] = dd_now
+            if abs(acc.inventory) > subj_max_inv[0]:
+                subj_max_inv[0] = abs(acc.inventory)
+            subj_cancels[0] += sum(1 for a in acts if isinstance(a, CancelAction))
+        _apply_actions(a_ref, aid, acts)
 
     step_ns = mm_step_ms * NS_PER_MS
     non_noise_ids = [aid for aid in agents if aid != "noise"]
@@ -354,6 +375,17 @@ def run_world_episode(
         for f in subject_fills
     )
     n_f = len(fill_recs)
+    eq_arr = np.asarray(subj_equities, dtype=np.float64)
+    if eq_arr.shape[0] >= 3:
+        d_eq = np.diff(eq_arr)
+        sd_eq = float(np.std(d_eq))
+        steps_per_year = max(1.0, (252.0 * 23_400.0) / (mm_step_ms / 1000.0))
+        mtm_sharpe = (
+            float((np.mean(d_eq) / sd_eq) * np.sqrt(steps_per_year)) if sd_eq > 1e-12 else 0.0
+        )
+    else:
+        mtm_sharpe = 0.0
+
     return WorldEpisodeResult(
         subject_id=subject_agent.agent_id,
         pnl=pnl,
@@ -368,4 +400,8 @@ def run_world_episode(
         state_hash=res.state_hash,
         fill_records=fill_recs,
         accounts=res.accounts,
+        max_drawdown_pct=subj_max_dd[0],
+        max_abs_inventory=max(subj_max_inv[0], abs(subj_acc.inventory)),
+        mtm_sharpe=mtm_sharpe,
+        cancels_sent=subj_cancels[0],
     )

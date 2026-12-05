@@ -1,0 +1,39 @@
+{
+  "env": {
+    "aegis_version": "0.1.0",
+    "cpu_count": 24,
+    "git_sha": "dc5460da974a2d9336435fb8a4ea7253e20e50cb",
+    "in_docker": true,
+    "machine": "x86_64",
+    "numba": "0.68.1",
+    "numpy": "2.5.5",
+    "orjson": "3.13.0",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+    "pydantic": "2.14.4",
+    "python": "3.12.6",
+    "timestamp_utc": "2026-12-05T15:17:35.506128+00:00",
+    "yaml": "6.0.4"
+  },
+  "episode_seconds": 300,
+  "mode": "full",
+  "n_ablation_seeds": 30,
+  "n_main_seeds": 200,
+  "n_scenarios": 8,
+  "scenario_names": [
+    "calm",
+    "volatile",
+    "high_informed",
+    "momentum_ignition",
+    "quote_stuffing",
+    "ood_stress",
+    "regime_switching",
+    "toxicity_camouflage"
+  ],
+  "seed_range": [
+    2000,
+    2199
+  ],
+  "total_a5_episodes": 1600,
+  "total_ablation_episodes": 1440,
+  "toxicity_weights_sha256": "2014e22e841b02f67b5e681667115c50b2dfb6017947928ee808bbcacbc60678"
+}

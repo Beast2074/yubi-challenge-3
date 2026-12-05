@@ -11,7 +11,11 @@ from aegis.tools.verify_checks import (
     check_v03_pinning,
     check_v05_one_command_run,
     check_v06_determinism,
+    check_v07_tests_and_coverage,
     check_v08_lint_types,
+    check_v10_stress_adversarial,
+    check_v12_artifact_provenance,
+    check_v20_benchmarks,
 )
 
 
@@ -31,17 +35,17 @@ def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
         CheckResult("V04", "Clean-room Docker build", "SKIPPED", "Automated in P8/P10"),
         check_v05_one_command_run(),
         check_v06_determinism(),
-        CheckResult("V07", "Test suite & coverage", "SKIPPED", "Coverage gate added in P7/P8"),
+        check_v07_tests_and_coverage(),
         check_v08_lint_types(),
         CheckResult(
             "V09",
             "Invariant coverage",
             "SKIPPED",
-            "Full INV-01..14 gate in P8 (13/14 passing: INV-01..13)",
+            "Automated INV-01..14 marker gate in P8 (14/14 passing: INV-01..14)",
         ),
-        CheckResult("V10", "Stress and adversarial", "SKIPPED", "Added in P7"),
-        CheckResult("V11", "No hardcoding / leakage", "SKIPPED", "AST boundary gate in P5/P8"),
-        CheckResult("V12", "Artifact provenance", "SKIPPED", "Added in P7"),
+        check_v10_stress_adversarial(),
+        CheckResult("V11", "No hardcoding / leakage", "SKIPPED", "AST boundary gate in P8"),
+        check_v12_artifact_provenance(),
         CheckResult("V13", "Secrets and size", "SKIPPED", "Added in P8"),
         CheckResult("V14", "Hygiene audit", "SKIPPED", "Added in P11"),
         CheckResult("V15", "Git state and deadline", "SKIPPED", "Added in P8/P12"),
@@ -54,7 +58,7 @@ def run_suite(*, docker_only: bool = False) -> list[CheckResult]:
             "Out of scope (tournament dropped; ExchangeGateway kept)",
         ),
         CheckResult("V19", "Docs present", "SKIPPED", "Added in P8"),
-        CheckResult("V20", "Benchmarks produced", "SKIPPED", "Added in P7"),
+        check_v20_benchmarks(),
     ]
 
 

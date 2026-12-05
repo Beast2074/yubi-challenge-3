@@ -337,6 +337,143 @@ def check_v06_determinism() -> CheckResult:
     )
 
 
+def check_v07_tests_and_coverage() -> CheckResult:
+    """V07: Run pytest with branch coverage and assert passing suite >= 75% coverage."""
+    py = sys.executable
+    (ROOT / "artifacts").mkdir(parents=True, exist_ok=True)
+    cov_path = ROOT / "artifacts" / "coverage.json"
+    proc = run_cmd(
+        [
+            py,
+            "-m",
+            "pytest",
+            "-q",
+            "--cov=src/aegis",
+            "--cov-branch",
+            f"--cov-report=json:{cov_path}",
+        ]
+    )
+    if proc.returncode != 0:
+        tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-1]
+        return CheckResult("V07", "Test suite & coverage", "FAIL", f"pytest failed: {tail}")
+    if not cov_path.is_file():
+        return CheckResult("V07", "Test suite & coverage", "FAIL", "Missing coverage.json")
+    cov_data = orjson.loads(cov_path.read_bytes())
+    pct = float(cov_data["totals"]["percent_covered"])
+    if pct < 75.0:
+        return CheckResult(
+            "V07", "Test suite & coverage", "FAIL", f"Branch coverage {pct:.2f}% < 75.0%"
+        )
+    return CheckResult(
+        "V07", "Test suite & coverage", "PASS", f"All pytest passed; branch coverage={pct:.2f}%"
+    )
+
+
+def check_v10_stress_adversarial() -> CheckResult:
+    """V10: Verify 3x stress summary invariants and run adversarial pytest checks."""
+    stress_file = ROOT / "artifacts" / "full" / "stress_summary.json"
+    if not stress_file.is_file():
+        return CheckResult(
+            "V10", "Stress and adversarial", "FAIL", "Missing artifacts/full/stress_summary.json"
+        )
+    st = orjson.loads(stress_file.read_bytes())
+    if not st.get("invariant_inv01_ok") or int(st.get("episodes_run", 0)) < 30:
+        return CheckResult("V10", "Stress and adversarial", "FAIL", f"Stress gate invalid: {st}")
+    proc = run_cmd([sys.executable, "-m", "pytest", "tests/adversarial", "-q"])
+    if proc.returncode != 0:
+        return CheckResult("V10", "Stress and adversarial", "FAIL", proc.stderr.strip()[:200])
+    return CheckResult(
+        "V10",
+        "Stress and adversarial",
+        "PASS",
+        (
+            f"3x stress max|inv|={st['max_observed_abs_inventory']}<={st['q_max']}; "
+            "adversarial suite passed"
+        ),
+    )
+
+
+def check_v12_artifact_provenance() -> CheckResult:
+    """V12: Verify full artifact manifest, weights hash, and strict test-seed provenance."""
+    import hashlib
+
+    full_dir = ROOT / "artifacts" / "full"
+    req_files = (
+        "env.json",
+        "manifest.json",
+        "results.json",
+        "ablation.json",
+        "league.json",
+        "submission_numbers.json",
+        "stress_summary.json",
+    )
+    missing = [f for f in req_files if not (full_dir / f).is_file()]
+    if missing:
+        return CheckResult(
+            "V12", "Artifact provenance", "FAIL", f"Missing artifacts/full/{missing}"
+        )
+
+    manifest = orjson.loads((full_dir / "manifest.json").read_bytes())
+    w_path = ROOT / "configs" / "agents" / "toxicity_weights.json"
+    actual_w = hashlib.sha256(w_path.read_bytes()).hexdigest() if w_path.is_file() else "missing"
+    if manifest.get("toxicity_weights_sha256") != actual_w:
+        return CheckResult(
+            "V12", "Artifact provenance", "FAIL", "toxicity_weights SHA-256 mismatch"
+        )
+
+    results = orjson.loads((full_dir / "results.json").read_bytes())
+    if len(results) < 1600:
+        return CheckResult(
+            "V12",
+            "Artifact provenance",
+            "FAIL",
+            f"Expected >=1600 A5 test episodes, got {len(results)}",
+        )
+    bad_seeds = [r["seed"] for r in results if not (2000 <= int(r["seed"]) <= 2199)]
+    if bad_seeds:
+        return CheckResult(
+            "V12", "Artifact provenance", "FAIL", f"Non-test seeds in full results: {bad_seeds[:5]}"
+        )
+    return CheckResult(
+        "V12",
+        "Artifact provenance",
+        "PASS",
+        f"{len(results)} test episodes verified in [2000,2199]; weights SHA-256 matched",
+    )
+
+
+def check_v20_benchmarks() -> CheckResult:
+    """V20: Verify full benchmarks, latency SLA (INV-14), league, and replay audit."""
+    sub_path = ROOT / "artifacts" / "full" / "submission_numbers.json"
+    if not sub_path.is_file():
+        return CheckResult("V20", "Benchmarks produced", "FAIL", "Missing submission_numbers.json")
+    sub = orjson.loads(sub_path.read_bytes())
+    lat = sub.get("latency_bench", {})
+    rep = sub.get("replay_audit", {})
+    if (
+        len(sub.get("a5_by_scenario", [])) != 8
+        or len(sub.get("ablation_overall", [])) != 6
+        or not sub.get("league_standings")
+    ):
+        return CheckResult("V20", "Benchmarks produced", "FAIL", "Incomplete benchmark tables")
+    if (
+        float(lat.get("policy_step_p99_us", 9999)) >= 500.0
+        or float(lat.get("arena_full_events_per_s", 0)) < 20_000
+    ):
+        return CheckResult("V20", "Benchmarks produced", "FAIL", f"INV-14 SLA failed: {lat}")
+    if not rep.get("exact_deterministic") or not rep.get("conservative_le_exact"):
+        return CheckResult("V20", "Benchmarks produced", "FAIL", f"Replay audit failed: {rep}")
+    return CheckResult(
+        "V20",
+        "Benchmarks produced",
+        "PASS",
+        (
+            f"8 scenarios, 6 ablations, league & replay verified; "
+            f"p99={lat['policy_step_p99_us']}us, arena={lat['arena_full_events_per_s']} ev/s"
+        ),
+    )
+
+
 def check_v08_lint_types() -> CheckResult:
     """V08: Run ruff check, ruff format --check, and mypy --strict src."""
     py = sys.executable

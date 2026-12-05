@@ -18,6 +18,9 @@ htmlcov/
 
 # Local runtime artifacts and logs (keep committed artifacts/full/ summaries)
 artifacts/quick/
+artifacts/bench/
+artifacts/stress/
+artifacts/coverage.json
 artifacts/verification/
 runs/
 *.log

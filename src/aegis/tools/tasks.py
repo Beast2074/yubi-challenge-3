@@ -38,6 +38,8 @@ def _run(cmd: list[str], *, env: dict[str, str] | None = None) -> int:
     merged_env["PYTHONPATH"] = (
         f"{SRC_DIR}{os.pathsep}{existing_pp}" if existing_pp else str(SRC_DIR)
     )
+    merged_env.setdefault("OPENBLAS_NUM_THREADS", "1")
+    merged_env.setdefault("OMP_NUM_THREADS", "1")
     if env:
         merged_env.update(env)
     proc = subprocess.run(cmd, cwd=ROOT, env=merged_env, check=False)
@@ -176,6 +178,26 @@ def task_train(extra_args: list[str]) -> int:
     return _run([_python_exe(), "-m", "aegis.toxicity.trainer"])
 
 
+def task_bench(extra_args: list[str]) -> int:
+    """Run quick paired ablation & latency benchmark suite."""
+    return _run([_python_exe(), "-m", "aegis.eval.runner", "bench", *extra_args])
+
+
+def task_stress(extra_args: list[str]) -> int:
+    """Run 3x arrival/volatility stress tests."""
+    return _run([_python_exe(), "-m", "aegis.eval.runner", "stress", *extra_args])
+
+
+def task_full(extra_args: list[str]) -> int:
+    """Run full held-out 200-seed x 8-scenario evaluation suite."""
+    return _run([_python_exe(), "-m", "aegis.eval.runner", "full", *extra_args])
+
+
+def task_replay(extra_args: list[str]) -> int:
+    """Verify deterministic journal replay under EXACT & CONSERVATIVE fill models."""
+    return _run([_python_exe(), "-m", "aegis.eval.runner", "replay", *extra_args])
+
+
 def _not_implemented(phase: str) -> Callable[[list[str]], int]:
     def _runner(extra_args: list[str]) -> int:
         del extra_args
@@ -198,11 +220,11 @@ TASKS: dict[str, Callable[[list[str]], int]] = {
     "verify-docker": task_verify_docker,
     "clean": task_clean,
     "train": task_train,
-    "bench": _not_implemented("Phase P7"),
-    "stress": _not_implemented("Phase P7"),
-    "full": _not_implemented("Phase P7"),
+    "bench": task_bench,
+    "stress": task_stress,
+    "full": task_full,
     "report": _not_implemented("Phase P8"),
-    "replay": _not_implemented("Phase P7"),
+    "replay": task_replay,
     "dashboard": _not_implemented("Phase P8"),
     "finalize": _not_implemented("Phase P12"),
 }

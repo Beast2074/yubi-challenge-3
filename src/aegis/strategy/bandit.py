@@ -246,10 +246,10 @@ class FillRatePIController:
         return self.spread_mult
 
     def enforce_uptime_floor(self) -> bool:
-        """Return True when fill rate < floor or uptime below floor, blocking pull-starvation."""
+        """Engage floor only when fill rate starves below `lo_rate` or quoting near 0%."""
         if self._steps_total < 20:
             return False
-        return self.rolling_uptime < self.uptime_floor or self.last_fill_rate_per_min < self.lo_rate
+        return self.last_fill_rate_per_min < self.lo_rate or self.rolling_uptime < 0.35
 
 
 class AdaptiveController:

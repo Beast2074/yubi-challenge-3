@@ -198,3 +198,20 @@ def test_feature_tracker_causality_and_fixed_dimensions() -> None:
     assert np.all(np.isfinite(arr))
     with pytest.raises(ValueError, match="Non-causal"):
         ft.on_trade(ts_sim_ns=550, side=Side.SELL, price=100.00, qty=1)
+
+
+def test_fairvalue_clamps_s_hat_strictly_above_zero_at_one_tick_floor() -> None:
+    """Even at price=tick_size with maximally negative drift, s_hat >= tick_size > 0."""
+    fv = FairValueEstimator(tick_size=0.05, initial_price=0.05)
+    ft = FeatureTracker(tick_size=0.05)
+    for step in range(1, 5):
+        snap = BookSnapshot(
+            ts_sim_ns=step * 100_000_000,
+            seq=step,
+            bids=(BookLevel(0.05, 1),),
+            asks=(BookLevel(0.10, 50),),
+        )
+        ft.on_trade(ts_sim_ns=step * 100_000_000 - 1, side=Side.SELL, price=0.05, qty=20)
+        ft.on_book(snap)
+        est = fv.update(snap, ft.snapshot_features(snap))
+        assert est.s_hat >= 0.05

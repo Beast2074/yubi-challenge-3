@@ -112,10 +112,11 @@ class FairValueEstimator:
         )
         clamped_ticks = max(-self.max_alpha_ticks, min(self.max_alpha_ticks, raw_alpha_ticks))
         alpha = clamped_ticks * self.tick_size
+        s_hat = max(self.tick_size, micro + alpha)
         return FairValueEstimate(
             microprice=micro,
-            alpha=alpha,
-            s_hat=micro + alpha,
+            alpha=s_hat - micro,
+            s_hat=s_hat,
             sigma_hat=sigma_hat,
             jump_detected=jump_detected,
         )
