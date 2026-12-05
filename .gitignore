@@ -1,0 +1,30 @@
+# Virtual environments and local Python state
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Local runtime artifacts and logs (keep committed artifacts/full/ summaries)
+artifacts/quick/
+artifacts/verification/
+runs/
+*.log
+*.ndjson
+*.jsonl
+*.tmp
+.env
+.env.*
+.DS_Store
+Thumbs.db

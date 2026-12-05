@@ -1,0 +1,54 @@
+# Quick end-to-end sample configuration (fixed deterministic size)
+run_name: quick
+master_seed: 2000
+
+scenario:
+  name: calm
+  tick_size: 0.01
+  lot_size: 1
+  initial_price: 100.0
+  episode_seconds: 300
+  our_latency_us_median: 300.0
+  our_latency_sigma: 0.5
+  rival_latency_us_median_range: [200.0, 800.0]
+  maker_rebate_per_share: 0.001
+  taker_fee_per_share: 0.002
+  starting_capital: 100000.0
+  base_volatility: 0.015
+  jump_intensity: 0.05
+  noise_arrival_rate: 15.0
+  informed_share: 0.05
+
+risk:
+  q_max: 50
+  drawdown_soft_pct: 1.5
+  drawdown_hard_pct: 3.0
+  max_orders_per_second: 200
+  max_cancel_to_fill_ratio: 50.0
+  price_collar_ticks: 20
+  stale_data_ms: 500
+  min_quote_dwell_ms: 50
+
+agent:
+  gamma_prior_grid: [0.01, 0.1, 1.0]
+  bandit_window_sim_seconds: 30
+  toxicity_theta_ticks: 0.5
+  toxicity_horizon_ms: 1000
+  theta_pull: 0.65
+  theta_resume: 0.50
+  toxicity_min_dwell_s: 2.0
+  size_scaling_beta: 1.0
+  ewma_vol_halflife_events: 200
+  fill_rate_band_per_min: [2.0, 20.0]
+
+eval:
+  seeds_train: [0, 999]
+  seeds_val: [1000, 1199]
+  seeds_test: [2000, 2199]
+  bootstrap_resamples: 10000
+  quick_seeds: 10
+  quick_scenarios: 3
+  quick_episode_seconds: 300
+  full_seeds: 200
+  full_scenarios: 8
+  full_episode_seconds: 1800

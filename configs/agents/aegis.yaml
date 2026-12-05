@@ -1,0 +1,11 @@
+# Strategy parameters for AEGIS-MM
+gamma_prior_grid: [0.01, 0.1, 1.0]
+bandit_window_sim_seconds: 30
+toxicity_theta_ticks: 0.5
+toxicity_horizon_ms: 1000
+theta_pull: 0.65
+theta_resume: 0.50
+toxicity_min_dwell_s: 2.0
+size_scaling_beta: 1.0
+ewma_vol_halflife_events: 200
+fill_rate_band_per_min: [2.0, 20.0]

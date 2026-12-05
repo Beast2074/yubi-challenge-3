@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aegis-mm"
+version = "0.1.0"
+description = "AEGIS-MM: Toxicity-aware, self-adapting, risk-governed market-making agent and adversarial arena."
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "numba==0.68.1",
+    "numpy==2.5.5",
+    "orjson==3.13.0",
+    "pydantic==2.14.4",
+    "pyyaml==6.0.4",
+    "scikit-learn==1.9.1",
+    "scipy==1.18.1",
+    "structlog==26.1.0",
+    "typer==0.29.3",
+]
+
+[project.optional-dependencies]
+full = [
+    "lightgbm==4.7.0",
+    "optuna==5.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "deptry==0.25.1",
+    "hypothesis==6.170.28",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.6",
+    "types-pyyaml==6.0.12.20261122",
+    "vulture==2.16",
+]
+
+[project.scripts]
+aegis = "aegis.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aegis"]
+
+[tool.uv]
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_configs = true
+mypy_path = ["src"]
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["scipy", "sklearn"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "invariant(id): marks a test as verifying spec invariant INV-xx",
+    "slow: marks slow integration, property, or performance tests",
+]

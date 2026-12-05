@@ -1,0 +1,12 @@
+# Train / validation / test seed splits (must remain strictly disjoint)
+seeds_train: [0, 999]
+seeds_val: [1000, 1199]
+seeds_test: [2000, 2199]
+
+bootstrap_resamples: 10000
+quick_seeds: 10
+quick_scenarios: 3
+quick_episode_seconds: 300
+full_seeds: 200
+full_scenarios: 8
+full_episode_seconds: 1800

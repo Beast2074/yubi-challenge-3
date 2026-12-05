@@ -1,0 +1,9 @@
+# Risk limits and kill-switch configuration
+q_max: 50
+drawdown_soft_pct: 1.5
+drawdown_hard_pct: 3.0
+max_orders_per_second: 200
+max_cancel_to_fill_ratio: 50.0
+price_collar_ticks: 20
+stale_data_ms: 500
+min_quote_dwell_ms: 50
