@@ -20,7 +20,7 @@ COPY --chown=aegis:aegis src ./src
 COPY --chown=aegis:aegis README.md SUBMISSION.md ./
 RUN mkdir -p /opt/numba_cache /app/artifacts && chown -R aegis:aegis /app /opt/numba_cache /app/artifacts
 USER aegis
-RUN python -c "import numpy, scipy, numba, sklearn, pydantic, yaml, typer, structlog, orjson, aegis" \
+RUN python -c "import numpy, numba, pydantic, yaml, typer, structlog, orjson, aegis" \
     && python -m aegis.cli warmup
 
 FROM runtime-base AS test
@@ -31,10 +31,10 @@ COPY --chown=aegis:aegis pyproject.toml uv.lock requirements.lock Makefile .gita
 COPY --chown=aegis:aegis tests ./tests
 COPY --chown=aegis:aegis docs ./docs
 USER aegis
-RUN python -c "import pytest, hypothesis, ruff, mypy, coverage"
+RUN python -c "import pytest, hypothesis, ruff, mypy, coverage, scipy, sklearn"
 CMD ["python", "-m", "pytest", "-q"]
 
 FROM runtime-base AS runtime
 USER aegis
-RUN python -c "import numpy, scipy, numba, sklearn, pydantic, yaml, typer, structlog, orjson, aegis"
+RUN python -c "import numpy, numba, pydantic, yaml, typer, structlog, orjson, aegis"
 CMD ["python", "-m", "aegis.cli", "run", "--config", "configs/quick.yaml"]

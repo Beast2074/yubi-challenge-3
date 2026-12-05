@@ -37,8 +37,6 @@ def _warmup_kernel(values: np.ndarray) -> float:
 def warmup() -> None:
     """Verify runtime imports and bake Numba JIT compilation into NUMBA_CACHE_DIR."""
     import pydantic
-    import scipy
-    import sklearn
     import structlog
     import yaml
 
@@ -47,9 +45,7 @@ def warmup() -> None:
     summary = {
         "aegis_version": __version__,
         "numpy": np.__version__,
-        "scipy": scipy.__version__,
         "numba": numba.__version__,
-        "sklearn": sklearn.__version__,
         "pydantic": pydantic.__version__,
         "yaml": yaml.__version__,
         "structlog": structlog.__version__,

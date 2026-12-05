@@ -115,7 +115,8 @@ def _validate_exact_pins(deps: list[str], section: str) -> list[str]:
     errors: list[str] = []
     exact_re = re.compile(r"^[A-Za-z0-9._-]+(\[[A-Za-z0-9._,-]+\])?==[^\s;<>~!]+(\s*;.*)?$")
     for dep in deps:
-        if "websockets" in dep.lower():
+        low = dep.lower()
+        if "websockets" in low or "lightgbm" in low:
             errors.append(f"{section}: forbidden dropped dependency {dep!r}")
         if not exact_re.match(dep.strip()):
             errors.append(f"{section}: non-exact pin {dep!r}")
@@ -129,6 +130,7 @@ def _validate_hashed_lock(path: Path) -> list[str]:
     pkg_count = 0
     has_hash = True
     current_pkg = ""
+    runtime_only_forbidden = ("scipy", "scikit-learn", "optuna")
     for raw in path.read_text(encoding="utf-8").splitlines():
         stripped = raw.strip()
         if not stripped or stripped.startswith("#"):
@@ -146,8 +148,13 @@ def _validate_hashed_lock(path: Path) -> list[str]:
         pkg_part = stripped.split(";", 1)[0].rstrip(" \\").strip()
         if "==" not in pkg_part:
             errors.append(f"{path.name}: missing == pin in {pkg_part!r}")
-        if "websockets" in pkg_part.lower():
+        pkg_name = pkg_part.split("==", 1)[0].lower()
+        if pkg_name in {"websockets", "lightgbm"}:
             errors.append(f"{path.name}: forbidden dropped dependency {pkg_part!r}")
+        if path.name == "requirements.lock" and pkg_name in runtime_only_forbidden:
+            errors.append(
+                f"{path.name}: heavy dev/full package {pkg_part!r} not allowed in runtime"
+            )
         current_pkg = pkg_part
         has_hash = False
         pkg_count += 1

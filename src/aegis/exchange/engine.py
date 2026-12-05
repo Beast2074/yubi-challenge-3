@@ -252,6 +252,7 @@ class Arena:
                 "fills": [
                     {"exec_id": f.exec_id, "qty": f.qty, "price": f.price} for f in res.fills
                 ],
+                "stp_cancelled": len(res.cancelled),
                 "reject_reason": res.reject_reason,
             },
         )

@@ -1,0 +1,24 @@
+# Markov regime-switching volatility & Hawkes clustering scenario
+name: regime_switching
+tick_size: 0.01
+lot_size: 1
+initial_price: 100.0
+episode_seconds: 300
+our_latency_us_median: 300.0
+our_latency_sigma: 0.5
+rival_latency_us_median_range: [200.0, 800.0]
+maker_rebate_per_share: 0.001
+taker_fee_per_share: 0.002
+starting_capital: 100000.0
+base_volatility: 0.015
+jump_intensity: 0.12
+noise_arrival_rate: 20.0
+informed_share: 0.15
+use_hawkes_flow: true
+hawkes_alpha: 5.5
+hawkes_beta: 10.0
+regime_switching: true
+volatile_vol_mult: 3.0
+regime_switch_rate: 0.05
+latency_arb_enabled: true
+rival_mm_count: 2

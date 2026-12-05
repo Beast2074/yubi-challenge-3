@@ -39,6 +39,20 @@ class ScenarioConfig(BaseModel):
     jump_intensity: float = Field(ge=0.0)
     noise_arrival_rate: float = Field(gt=0.0)
     informed_share: float = Field(ge=0.0, le=1.0)
+    use_hawkes_flow: bool = False
+    hawkes_alpha: float = Field(default=4.0, ge=0.0)
+    hawkes_beta: float = Field(default=10.0, gt=0.0)
+    jump_std_ticks: float = Field(default=3.0, ge=0.0)
+    regime_switching: bool = False
+    volatile_vol_mult: float = Field(default=2.5, ge=1.0)
+    regime_switch_rate: float = Field(default=0.02, ge=0.0)
+    momentum_ignition_rate: float = Field(default=0.0, ge=0.0)
+    quote_stuffer_rate: float = Field(default=0.0, ge=0.0)
+    sweeper_rate: float = Field(default=0.0, ge=0.0)
+    latency_arb_enabled: bool = False
+    camouflage_enabled: bool = False
+    informed_lead_ms: float = Field(default=50.0, ge=0.0)
+    rival_mm_count: int = Field(default=2, ge=0)
 
     @model_validator(mode="after")
     def _validate_rival_latency_range(self) -> ScenarioConfig:
@@ -47,6 +61,12 @@ class ScenarioConfig(BaseModel):
             raise ValueError(
                 f"rival_latency_us_median_range must satisfy 0 < lo <= hi, got {(lo, hi)}"
             )
+        if self.use_hawkes_flow and self.hawkes_alpha >= self.hawkes_beta:
+            msg = (
+                f"Hawkes stability requires alpha < beta, got "
+                f"{self.hawkes_alpha} >= {self.hawkes_beta}"
+            )
+            raise ValueError(msg)
         return self
 
 

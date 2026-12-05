@@ -1,0 +1,29 @@
+# OUT-OF-DISTRIBUTION stress scenario (3x vol, 2x adversary share, 0.05 tick, 3x latency)
+name: ood_stress
+tick_size: 0.05
+lot_size: 1
+initial_price: 100.0
+episode_seconds: 300
+our_latency_us_median: 900.0
+our_latency_sigma: 0.65
+rival_latency_us_median_range: [120.0, 400.0]
+maker_rebate_per_share: 0.001
+taker_fee_per_share: 0.003
+starting_capital: 100000.0
+base_volatility: 0.045
+jump_intensity: 0.25
+noise_arrival_rate: 25.0
+informed_share: 0.40
+use_hawkes_flow: true
+hawkes_alpha: 6.0
+hawkes_beta: 10.0
+jump_std_ticks: 3.0
+regime_switching: true
+volatile_vol_mult: 2.5
+regime_switch_rate: 0.05
+momentum_ignition_rate: 0.12
+quote_stuffer_rate: 0.30
+sweeper_rate: 0.25
+latency_arb_enabled: true
+informed_lead_ms: 100.0
+rival_mm_count: 2

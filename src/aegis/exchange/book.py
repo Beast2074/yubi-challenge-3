@@ -185,6 +185,17 @@ class OrderBook:
         self._remove_resting(maker)
         return cancelled
 
+    def _make_fills(self, order: Order, maker: RestingOrder, trade_qty: int) -> tuple[Fill, Fill]:
+        self._trade_seq += 1
+        return make_fill_pair(
+            trade_seq=self._trade_seq,
+            order=order,
+            maker=maker,
+            trade_qty=trade_qty,
+            taker_fee_per_share=self.taker_fee_per_share,
+            maker_rebate_per_share=self.maker_rebate_per_share,
+        )
+
     def _match_against_book(
         self, order: Order, price_ticks: int
     ) -> tuple[int, list[Fill], list[CancelledOrder]]:
@@ -210,17 +221,7 @@ class OrderBook:
                 continue
 
             trade_qty = min(remaining, maker.remaining_qty)
-            self._trade_seq += 1
-            fills.extend(
-                make_fill_pair(
-                    trade_seq=self._trade_seq,
-                    order=order,
-                    maker=maker,
-                    trade_qty=trade_qty,
-                    taker_fee_per_share=self.taker_fee_per_share,
-                    maker_rebate_per_share=self.maker_rebate_per_share,
-                )
-            )
+            fills.extend(self._make_fills(order, maker, trade_qty))
             remaining -= trade_qty
             maker.remaining_qty -= trade_qty
             opp_qty[best_opp] -= trade_qty

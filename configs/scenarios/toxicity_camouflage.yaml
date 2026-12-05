@@ -1,0 +1,19 @@
+# ToxicityCamouflage poisoning scenario (alternating benign/toxic windows)
+name: toxicity_camouflage
+tick_size: 0.01
+lot_size: 1
+initial_price: 100.0
+episode_seconds: 300
+our_latency_us_median: 300.0
+our_latency_sigma: 0.5
+rival_latency_us_median_range: [200.0, 800.0]
+maker_rebate_per_share: 0.001
+taker_fee_per_share: 0.002
+starting_capital: 100000.0
+base_volatility: 0.020
+jump_intensity: 0.08
+noise_arrival_rate: 16.0
+informed_share: 0.08
+camouflage_enabled: true
+informed_lead_ms: 75.0
+rival_mm_count: 2
