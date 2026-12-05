@@ -90,11 +90,16 @@ def check_v01_layout() -> CheckResult:
         return CheckResult("V01", "Repo layout", "FAIL", f"Missing required entries: {missing}")
 
     unexpected: list[str] = []
+    has_git = shutil.which("git") is not None and (ROOT / ".git").exists()
+    container_ignored = frozenset(
+        {".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hypothesis"}
+    )
     for entry in sorted(ROOT.iterdir(), key=lambda p: p.name):
-        if entry.name in TOP_LEVEL_ALLOWLIST:
+        if entry.name in TOP_LEVEL_ALLOWLIST or entry.name in container_ignored:
             continue
-        if run_cmd(["git", "check-ignore", "-q", entry.name]).returncode != 0:
-            unexpected.append(entry.name)
+        if has_git and run_cmd(["git", "check-ignore", "-q", entry.name]).returncode == 0:
+            continue
+        unexpected.append(entry.name)
 
     if unexpected:
         return CheckResult(

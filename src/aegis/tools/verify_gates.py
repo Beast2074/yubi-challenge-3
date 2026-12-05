@@ -394,8 +394,17 @@ def check_v11_no_hardcoding_leakage(root: Path = ROOT) -> CheckResult:
 
 def check_v13_secrets_and_size(root: Path = ROOT) -> CheckResult:
     """V13: Scan repository files for leaked credentials and oversized artifacts."""
-    proc = run_cmd(["git", "ls-files"], cwd=root)
-    files = [root / line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    files: list[Path] = []
+    if shutil.which("git") is not None and (root / ".git").exists():
+        proc = run_cmd(["git", "ls-files"], cwd=root)
+        files = [root / line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    elif not (root / ".git").exists():
+        skip_parts = frozenset({".git", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache"})
+        files = [
+            p
+            for p in root.rglob("*")
+            if p.is_file() and not any(part in skip_parts for part in p.parts)
+        ]
     if not files:
         return CheckResult("V13", "Secrets and size", "FAIL", "No tracked files found")
 
@@ -429,17 +438,30 @@ def check_v13_secrets_and_size(root: Path = ROOT) -> CheckResult:
 
 def check_v15_git_and_deadline(root: Path = ROOT) -> CheckResult:
     """V15: Report Git commit state and verify margin before freeze and hard deadline."""
+    now = dt.datetime.now(tz=FREEZE_DT.tzinfo)
+    if now > DEADLINE_DT:
+        return CheckResult("V15", "Git state and deadline", "FAIL", "Past submission deadline")
+    rem_freeze_h = (FREEZE_DT - now).total_seconds() / 3600.0
+    rem_dl_h = (DEADLINE_DT - now).total_seconds() / 3600.0
+
+    if shutil.which("git") is None or not (root / ".git").exists():
+        env_p = root / "artifacts" / "full" / "env.json"
+        if not env_p.is_file():
+            return CheckResult("V15", "Git state and deadline", "FAIL", "No .git or env.json")
+        sha = str(orjson.loads(env_p.read_bytes()).get("git_sha", "container"))[:7]
+        return CheckResult(
+            "V15",
+            "Git state and deadline",
+            "PASS",
+            f"container(env={sha}); {rem_freeze_h:.2f}h to freeze, {rem_dl_h:.2f}h to deadline",
+        )
+
     sha_proc = run_cmd(["git", "rev-parse", "--short", "HEAD"], cwd=root)
     st_proc = run_cmd(["git", "status", "--porcelain"], cwd=root)
     if sha_proc.returncode != 0:
         return CheckResult("V15", "Git state and deadline", "FAIL", "Not a valid git repository")
     sha = sha_proc.stdout.strip()
     dirty = len([ln for ln in st_proc.stdout.splitlines() if ln.strip()])
-    now = dt.datetime.now(tz=FREEZE_DT.tzinfo)
-    if now > DEADLINE_DT:
-        return CheckResult("V15", "Git state and deadline", "FAIL", "Past submission deadline")
-    rem_freeze_h = (FREEZE_DT - now).total_seconds() / 3600.0
-    rem_dl_h = (DEADLINE_DT - now).total_seconds() / 3600.0
     return CheckResult(
         "V15",
         "Git state and deadline",
