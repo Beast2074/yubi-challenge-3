@@ -1,0 +1,69 @@
+# Validated adversary parameters and probe settings (all values Pydantic-checked)
+noise:
+  passive_prob: 0.45
+  max_lots: 2
+  min_depth_ticks: 2
+  max_depth_ticks: 6
+  cancel_stale_after_ns: 1500000000
+  max_resting_orders: 10
+
+informed:
+  lead_ms: 80.0
+  edge_ticks: 1.5
+  max_lots: 6
+  aggressiveness: 1.0
+
+camouflage:
+  benign_window_s: 6.0
+  toxic_window_s: 14.0
+  benign_trade_prob: 0.30
+  edge_ticks: 1.5
+  max_lots: 6
+
+momentum_ignition:
+  ignition_prob_per_step: 0.25
+  burst_orders: 4
+  burst_lots: 5
+  walk_ticks: 6
+  hold_steps: 12
+
+quote_stuffer:
+  layers: 2
+  layer_lots: 15
+  hit_lots: 4
+  lift_cycles: 2
+
+sweeper:
+  sweep_prob: 0.50
+  min_lots: 6
+  max_lots: 12
+  walk_ticks: 6
+  edge_ticks: 1.5
+
+latency_arb:
+  latency_us_median: 35.0
+  jump_threshold_ticks: 1.0
+  edge_ticks: 1.5
+  snipe_lots: 6
+
+probe:
+  episode_seconds: 40
+  train_seed_start: 100
+  train_seed_count: 16
+  bootstrap_resamples: 2000
+  mm_half_spread_ticks: 1
+  mm_quote_lots: 3
+  mm_q_max: 100
+  noise_arrival_rate: 8.0
+  probe_noise_passive_prob: 0.55
+  probe_noise_min_depth_ticks: 4
+  probe_noise_max_depth_ticks: 8
+  probe_noise_max_lots: 2
+  probe_noise_cancel_ns: 500000000
+  probe_noise_max_resting: 8
+  base_volatility_default: 0.03
+  jump_intensity_default: 0.25
+  base_volatility_calm: 0.015
+  jump_intensity_calm: 0.05
+  base_volatility_arb: 0.035
+  jump_intensity_arb: 0.35

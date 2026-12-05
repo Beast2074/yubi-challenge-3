@@ -133,3 +133,32 @@ def test_world_episode_with_rivals_and_baselines_is_deterministic() -> None:
         episode_seconds=15,
     )
     assert res_as.fill_count > 0
+
+
+def test_ood_stress_and_agent_yaml_configs() -> None:
+    """Confirm ood_stress parameters exceed ID ranges and YAML rosters validate."""
+    from aegis.agents.config import load_adversaries_config, load_baselines_config
+
+    calm = ScenarioConfig.model_validate(
+        yaml.safe_load((REPO_ROOT / "configs" / "scenarios" / "calm.yaml").read_text())
+    )
+    vol = ScenarioConfig.model_validate(
+        yaml.safe_load((REPO_ROOT / "configs" / "scenarios" / "volatile.yaml").read_text())
+    )
+    mom = ScenarioConfig.model_validate(
+        yaml.safe_load((REPO_ROOT / "configs" / "scenarios" / "momentum_ignition.yaml").read_text())
+    )
+    ood = ScenarioConfig.model_validate(
+        yaml.safe_load((REPO_ROOT / "configs" / "scenarios" / "ood_stress.yaml").read_text())
+    )
+    assert ood.base_volatility >= 3.0 * calm.base_volatility
+    assert ood.informed_share >= 2.0 * vol.informed_share
+    assert ood.momentum_ignition_rate >= 2.0 * mom.momentum_ignition_rate
+    assert ood.sweeper_rate >= 2.0 * vol.sweeper_rate
+    assert ood.tick_size != calm.tick_size
+    assert ood.our_latency_us_median > calm.our_latency_us_median
+
+    adv = load_adversaries_config()
+    base = load_baselines_config()
+    assert adv.probe.train_seed_start >= 0
+    assert base.symmetric_mm.q_max == 50

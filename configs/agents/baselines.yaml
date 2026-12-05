@@ -1,0 +1,18 @@
+# Validated baseline and rival market-maker defaults
+symmetric_mm:
+  half_spread_ticks: 2
+  quote_lots: 2
+  q_max: 50
+
+fixed_as_mm:
+  gamma: 0.1
+  sigma_sec: 0.00009805806756909202
+  k: 1.5
+  tau_s: 10.0
+  quote_lots: 2
+  q_max: 50
+
+penny_jumper:
+  min_spread_ticks: 3
+  quote_lots: 1
+  q_max: 30

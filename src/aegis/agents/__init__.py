@@ -23,6 +23,13 @@ from aegis.agents.baselines import (
     SymmetricMM,
     SymmetricMMConfig,
 )
+from aegis.agents.config import (
+    AdversariesRosterConfig,
+    AdversaryProbeConfig,
+    BaselinesRosterConfig,
+    load_adversaries_config,
+    load_baselines_config,
+)
 from aegis.agents.informed import (
     InformedTrader,
     InformedTraderConfig,
@@ -36,9 +43,12 @@ from aegis.agents.quote_stuffer import QuoteStuffer, QuoteStufferConfig
 from aegis.agents.sweeper import Sweeper, SweeperConfig
 
 __all__ = [
+    "AdversariesRosterConfig",
     "AdversaryMix",
+    "AdversaryProbeConfig",
     "AgentAction",
     "BaseAgent",
+    "BaselinesRosterConfig",
     "CancelAction",
     "EpisodeFillRecord",
     "FixedASMM",
@@ -66,5 +76,7 @@ __all__ = [
     "ToxicityCamouflage",
     "ToxicityCamouflageConfig",
     "WorldEpisodeResult",
+    "load_adversaries_config",
+    "load_baselines_config",
     "run_world_episode",
 ]

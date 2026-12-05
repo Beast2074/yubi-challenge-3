@@ -1,11 +1,19 @@
-"""Adversarial tests proving each adversary hurts SymmetricMM with CI excluding zero."""
+"""Paired adversarial tests (WITH vs WITHOUT) on train seeds 0-999 only.
+
+Every adversary parameter and probe threshold is loaded from validated YAML
+(`configs/agents/adversaries.yaml`, `configs/eval.yaml`).
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 from aegis.agents.arena_sim import (
     _apply_actions,
@@ -15,47 +23,58 @@ from aegis.agents.arena_sim import (
 )
 from aegis.agents.base import BaseAgent, OracleView, PublicMarketView
 from aegis.agents.baselines import SymmetricMM, SymmetricMMConfig
-from aegis.agents.informed import (
-    InformedTrader,
-    InformedTraderConfig,
-    ToxicityCamouflage,
-    ToxicityCamouflageConfig,
-)
-from aegis.agents.latency_arb import LatencyArbConfig, LatencyArbitrageur
-from aegis.agents.momentum_ignition import MomentumIgnition, MomentumIgnitionConfig
+from aegis.agents.config import AdversariesRosterConfig, load_adversaries_config
+from aegis.agents.informed import InformedTrader, ToxicityCamouflage
+from aegis.agents.latency_arb import LatencyArbitrageur
+from aegis.agents.momentum_ignition import MomentumIgnition
 from aegis.agents.noise import NoiseTrader, NoiseTraderConfig
-from aegis.agents.quote_stuffer import QuoteStuffer, QuoteStufferConfig
-from aegis.agents.sweeper import Sweeper, SweeperConfig
-from aegis.core.config import ScenarioConfig
+from aegis.agents.quote_stuffer import QuoteStuffer
+from aegis.agents.sweeper import Sweeper
+from aegis.core.config import EvalConfig, ScenarioConfig
 from aegis.core.rng import RngStreams
 from aegis.core.types import Fill
 from aegis.exchange.engine import Arena, LatencyModel
+from aegis.world.flow import generate_poisson_arrivals_ns
 from aegis.world.fundamental import simulate_fundamental
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 NS_PER_SECOND = 1_000_000_000
 NS_PER_MS = 1_000_000
 
 
-def _bootstrap_ci_95(samples: list[float], seed: int = 999) -> tuple[float, float, float]:
-    """Return (mean, ci_low, ci_high) via 2,000 deterministic bootstrap resamples."""
+@dataclass(frozen=True, slots=True)
+class ProbeMetrics:
+    """Subject markout summary from one paired simulation run."""
+
+    mean_mid_markout_1s: float
+    mean_fv_markout_1s: float
+    fill_count: int
+
+
+def _bootstrap_ci_95(
+    samples: list[float], *, n_resamples: int, seed: int = 999
+) -> tuple[float, float, float]:
     arr = np.asarray(samples, dtype=np.float64)
     rng = np.random.default_rng(np.random.PCG64(np.random.SeedSequence(seed)))
-    idx = rng.integers(0, arr.shape[0], size=(2_000, arr.shape[0]))
+    idx = rng.integers(0, arr.shape[0], size=(n_resamples, arr.shape[0]))
     means = np.mean(arr[idx], axis=1)
     lo, hi = np.percentile(means, [2.5, 97.5])
     return float(np.mean(arr)), float(lo), float(hi)
 
 
-def _run_adversary_probe(
+def _run_paired_episode(
     *,
     seed: int,
     scenario: ScenarioConfig,
-    adv_builder: Callable[[np.random.Generator], tuple[BaseAgent, bool, float]],
-    mm_half_spread_ticks: int = 1,
-    episode_seconds: int = 40,
-) -> tuple[float, int]:
-    """Run SymmetricMM + passive LP against one adversary; return (mean_markout_1s, fills)."""
-    horizon_ns = episode_seconds * NS_PER_SECOND
+    roster: AdversariesRosterConfig,
+    adv_builder: Callable[
+        [np.random.Generator, AdversariesRosterConfig], tuple[BaseAgent, bool, float]
+    ]
+    | None,
+) -> ProbeMetrics:
+    """Run one episode with identical fundamental, noise, and MM streams."""
+    p = roster.probe
+    horizon_ns = p.episode_seconds * NS_PER_SECOND
     streams = RngStreams(seed)
     fundamental = simulate_fundamental(
         scenario, streams.spawn("fundamental"), horizon_ns=horizon_ns, step_ms=10
@@ -67,36 +86,36 @@ def _run_adversary_probe(
     mm = SymmetricMM(
         "mm",
         streams.spawn("mm"),
-        SymmetricMMConfig(half_spread_ticks=mm_half_spread_ticks, quote_lots=3, q_max=100),
+        SymmetricMMConfig(
+            half_spread_ticks=p.mm_half_spread_ticks,
+            quote_lots=p.mm_quote_lots,
+            q_max=p.mm_q_max,
+        ),
     )
     arena.register_agent(
         "mm",
         latency=LatencyModel(scenario.our_latency_us_median, 0.0),
         on_event=lambda ev: mm_fills.append(ev.payload) if isinstance(ev.payload, Fill) else None,
     )
-    # Outer passive liquidity backstop avoids pinning touch while keeping book two-sided
-    passive_lp = NoiseTrader(
-        "passive_lp",
-        streams.spawn("passive_lp"),
-        NoiseTraderConfig(
-            passive_prob=1.0,
-            max_lots=2,
-            min_depth_ticks=4,
-            max_depth_ticks=8,
-            cancel_stale_after_ns=500_000_000,
-            max_resting_orders=8,
-        ),
+
+    noise_cfg = NoiseTraderConfig(
+        passive_prob=p.probe_noise_passive_prob,
+        max_lots=p.probe_noise_max_lots,
+        min_depth_ticks=p.probe_noise_min_depth_ticks,
+        max_depth_ticks=p.probe_noise_max_depth_ticks,
+        cancel_stale_after_ns=p.probe_noise_cancel_ns,
+        max_resting_orders=p.probe_noise_max_resting,
     )
-    arena.register_agent("passive_lp", latency=LatencyModel(200.0, 0.0))
+    noise = NoiseTrader("noise_lp", streams.spawn("noise"), noise_cfg)
+    arena.register_agent("noise_lp", latency=LatencyModel(200.0, 0.0))
 
-    adv, needs_oracle, adv_lat_us = adv_builder(streams.spawn("adversary"))
-    arena.register_agent(adv.agent_id, latency=LatencyModel(adv_lat_us, 0.0))
-
-    agents: dict[str, tuple[BaseAgent, bool]] = {
-        "mm": (mm, False),
-        "passive_lp": (passive_lp, False),
-        adv.agent_id: (adv, needs_oracle),
-    }
+    agents: dict[str, tuple[BaseAgent, bool]] = {"mm": (mm, False), "noise_lp": (noise, False)}
+    adv_id: str | None = None
+    if adv_builder is not None:
+        adv, needs_oracle, adv_lat = adv_builder(streams.spawn("adversary"), roster)
+        arena.register_agent(adv.agent_id, latency=LatencyModel(adv_lat, 0.0))
+        agents[adv.agent_id] = (adv, needs_oracle)
+        adv_id = adv.agent_id
 
     last_mid_box = [scenario.initial_price]
     mid_times: list[int] = [0]
@@ -131,7 +150,9 @@ def _run_adversary_probe(
         oracle = (
             OracleView(
                 fundamental_price=fundamental.value_at(ts_ns),
-                lead_fundamental_price=fundamental.oracle_future_value(ts_ns, 80 * NS_PER_MS),
+                lead_fundamental_price=fundamental.oracle_future_value(
+                    ts_ns, round(roster.informed.lead_ms * NS_PER_MS)
+                ),
                 recent_jump_ticks=fundamental.recent_jump_ticks(ts_ns, 200 * NS_PER_MS),
             )
             if use_oracle
@@ -140,167 +161,146 @@ def _run_adversary_probe(
         _apply_actions(a_ref, aid, obj.on_step(ts_ns, view, oracle))
 
     for ts_ns in range(0, horizon_ns, 100 * NS_PER_MS):
-        arena.schedule_callback(ts_ns, lambda a_ref: _invoke("mm", a_ref))
-        if ts_ns + 25 * NS_PER_MS < horizon_ns:
-            arena.schedule_callback(
-                ts_ns + 25 * NS_PER_MS, lambda a_ref: _invoke("passive_lp", a_ref)
-            )
-        if ts_ns + 50 * NS_PER_MS < horizon_ns:
-            arena.schedule_callback(
-                ts_ns + 50 * NS_PER_MS, lambda a_ref, _id=adv.agent_id: _invoke(_id, a_ref)
-            )
+        arena.schedule_callback(ts_ns, partial(_invoke, "mm"))
+        if adv_id is not None and ts_ns + 50 * NS_PER_MS < horizon_ns:
+            arena.schedule_callback(ts_ns + 50 * NS_PER_MS, partial(_invoke, adv_id))
+
+    noise_times = generate_poisson_arrivals_ns(
+        p.noise_arrival_rate, horizon_ns, streams.spawn("flow:noise")
+    )
+    for t_np in noise_times:
+        arena.schedule_callback(int(t_np), partial(_invoke, "noise_lp"))
 
     arena.run(until_ns=horizon_ns)
     if not mm_fills:
-        return 0.0, 0
-    markouts = [
+        return ProbeMetrics(mean_mid_markout_1s=0.0, mean_fv_markout_1s=0.0, fill_count=0)
+
+    mid_mos = [
         _signed_markout(f, _mid_at_or_after(mid_times, mid_values, f.ts_sim_ns + NS_PER_SECOND))
         for f in mm_fills
     ]
-    return float(sum(markouts) / len(markouts)), len(mm_fills)
+    fv_mos = [
+        _signed_markout(f, fundamental.value_at(f.ts_sim_ns + NS_PER_SECOND)) for f in mm_fills
+    ]
+    n = len(mm_fills)
+    return ProbeMetrics(
+        mean_mid_markout_1s=float(sum(mid_mos) / n),
+        mean_fv_markout_1s=float(sum(fv_mos) / n),
+        fill_count=n,
+    )
 
 
-def _base_scenario(*, base_vol: float = 0.03, jump_intensity: float = 0.20) -> ScenarioConfig:
+def _probe_scenario(roster: AdversariesRosterConfig, vol_mode: str) -> ScenarioConfig:
+    p = roster.probe
+    if vol_mode == "calm":
+        bvol, jint = p.base_volatility_calm, p.jump_intensity_calm
+    elif vol_mode == "arb":
+        bvol, jint = p.base_volatility_arb, p.jump_intensity_arb
+    else:
+        bvol, jint = p.base_volatility_default, p.jump_intensity_default
     return ScenarioConfig(
-        name="adv_probe",
+        name=f"adv_probe_{vol_mode}",
         tick_size=0.01,
         lot_size=1,
         initial_price=100.0,
-        episode_seconds=40,
+        episode_seconds=p.episode_seconds,
         our_latency_us_median=300.0,
         our_latency_sigma=0.0,
         rival_latency_us_median_range=(200.0, 400.0),
         maker_rebate_per_share=0.001,
         taker_fee_per_share=0.002,
         starting_capital=100_000.0,
-        base_volatility=base_vol,
-        jump_intensity=jump_intensity,
-        noise_arrival_rate=10.0,
+        base_volatility=bvol,
+        jump_intensity=jint,
+        noise_arrival_rate=p.noise_arrival_rate,
         informed_share=0.2,
     )
 
 
 @pytest.mark.parametrize(
-    ("name", "adv_factory", "scen_kwargs", "mm_hs"),
+    ("name", "vol_mode", "check_fv", "adv_factory"),
     [
         (
             "InformedTrader",
-            lambda r: (
-                InformedTrader(
-                    "inf", r, InformedTraderConfig(lead_ms=80.0, edge_ticks=1.5, max_lots=6)
-                ),
-                True,
-                100.0,
-            ),
-            {"base_vol": 0.03, "jump_intensity": 0.25},
-            1,
+            "default",
+            False,
+            lambda r, cfg: (InformedTrader("inf", r, cfg.informed), True, 100.0),
         ),
         (
             "MomentumIgnition",
-            lambda r: (
-                MomentumIgnition(
-                    "mom",
-                    r,
-                    MomentumIgnitionConfig(
-                        ignition_prob_per_step=0.25,
-                        burst_orders=4,
-                        burst_lots=5,
-                        walk_ticks=6,
-                        hold_steps=12,
-                    ),
-                ),
-                False,
-                120.0,
-            ),
-            {"base_vol": 0.015, "jump_intensity": 0.05},
-            1,
+            "calm",
+            False,
+            lambda r, cfg: (MomentumIgnition("mom", r, cfg.momentum_ignition), False, 120.0),
         ),
         (
             "QuoteStuffer",
-            lambda r: (
-                QuoteStuffer(
-                    "stf", r, QuoteStufferConfig(layers=2, layer_lots=15, hit_lots=4, lift_cycles=2)
-                ),
-                False,
-                80.0,
-            ),
-            {"base_vol": 0.015, "jump_intensity": 0.05},
-            1,
+            "calm",
+            True,
+            lambda r, cfg: (QuoteStuffer("stf", r, cfg.quote_stuffer), False, 80.0),
         ),
         (
             "Sweeper",
-            lambda r: (
-                Sweeper(
-                    "swp", r, SweeperConfig(sweep_prob=0.50, min_lots=6, max_lots=12, walk_ticks=6)
-                ),
-                True,
-                120.0,
-            ),
-            {"base_vol": 0.03, "jump_intensity": 0.25},
-            1,
+            "default",
+            False,
+            lambda r, cfg: (Sweeper("swp", r, cfg.sweeper), True, 120.0),
         ),
         (
             "LatencyArbitrageur",
-            lambda r: (
-                LatencyArbitrageur(
-                    "arb",
-                    r,
-                    LatencyArbConfig(
-                        latency_us_median=35.0,
-                        jump_threshold_ticks=1.0,
-                        edge_ticks=1.5,
-                        snipe_lots=6,
-                    ),
-                ),
+            "arb",
+            False,
+            lambda r, cfg: (
+                LatencyArbitrageur("arb", r, cfg.latency_arb),
                 True,
-                35.0,
+                cfg.latency_arb.latency_us_median,
             ),
-            {"base_vol": 0.035, "jump_intensity": 0.35},
-            1,
         ),
         (
             "ToxicityCamouflage",
-            lambda r: (
-                ToxicityCamouflage(
-                    "camo",
-                    r,
-                    ToxicityCamouflageConfig(
-                        benign_window_s=6.0, toxic_window_s=14.0, edge_ticks=1.5, max_lots=6
-                    ),
-                ),
-                True,
-                100.0,
-            ),
-            {"base_vol": 0.03, "jump_intensity": 0.25},
-            1,
+            "default",
+            True,
+            lambda r, cfg: (ToxicityCamouflage("camo", r, cfg.camouflage), True, 100.0),
         ),
     ],
 )
-def test_each_adversary_causes_negative_markout_with_ci_excluding_zero(
+def test_paired_adversary_degrades_markout_with_ci_excluding_zero(
     name: str,
-    adv_factory: Callable[[np.random.Generator], tuple[BaseAgent, bool, float]],
-    scen_kwargs: dict[str, float],
-    mm_hs: int,
+    vol_mode: str,
+    check_fv: bool,
+    adv_factory: Callable[
+        [np.random.Generator, AdversariesRosterConfig], tuple[BaseAgent, bool, float]
+    ],
 ) -> None:
-    """Each adversary must impose strictly negative 1s markout on SymmetricMM (95% CI < 0)."""
-    scenario = _base_scenario(**scen_kwargs)
-    seeds = list(range(100, 114))
-    markouts: list[float] = []
-    total_fills = 0
+    """Paired WITH vs WITHOUT runs on train seeds must show strictly negative markout delta."""
+    eval_raw = yaml.safe_load((REPO_ROOT / "configs" / "eval.yaml").read_text(encoding="utf-8"))
+    eval_cfg = EvalConfig.model_validate(eval_raw)
+    roster = load_adversaries_config()
+    p = roster.probe
+    seeds = [p.train_seed_start + i for i in range(p.train_seed_count)]
+    assert all(eval_cfg.seeds_train.contains(s) for s in seeds)
+
+    scenario = _probe_scenario(roster, vol_mode)
+    mid_deltas: list[float] = []
+    fv_deltas: list[float] = []
+    min_fills = 10**9
 
     for seed in seeds:
-        mo, fills = _run_adversary_probe(
-            seed=seed,
-            scenario=scenario,
-            adv_builder=adv_factory,
-            mm_half_spread_ticks=mm_hs,
-            episode_seconds=40,
+        base = _run_paired_episode(seed=seed, scenario=scenario, roster=roster, adv_builder=None)
+        with_adv = _run_paired_episode(
+            seed=seed, scenario=scenario, roster=roster, adv_builder=adv_factory
         )
-        markouts.append(mo)
-        total_fills += fills
+        min_fills = min(min_fills, base.fill_count, with_adv.fill_count)
+        mid_deltas.append(with_adv.mean_mid_markout_1s - base.mean_mid_markout_1s)
+        fv_deltas.append(with_adv.mean_fv_markout_1s - base.mean_fv_markout_1s)
 
-    mean_mo, ci_lo, ci_hi = _bootstrap_ci_95(markouts, seed=42)
-    assert total_fills >= 14, f"{name}: too few fills ({total_fills}) to measure markout"
-    assert mean_mo < 0.0 and ci_hi < 0.0, (
-        f"{name} negative markout failed: mean={mean_mo:.5f}, CI=[{ci_lo:.5f}, {ci_hi:.5f}]"
+    assert min_fills > 0
+    m_mean, m_lo, m_hi = _bootstrap_ci_95(mid_deltas, n_resamples=p.bootstrap_resamples)
+    assert m_mean < 0.0 and m_hi < 0.0, (
+        f"{name} paired mid markout delta failed: mean={m_mean:.5f}, CI=[{m_lo:.5f}, {m_hi:.5f}]"
     )
+
+    if check_fv:
+        f_mean, f_lo, f_hi = _bootstrap_ci_95(fv_deltas, n_resamples=p.bootstrap_resamples)
+        assert f_mean < 0.0 and f_hi < 0.0, (
+            f"{name} paired fundamental markout delta failed: "
+            f"mean={f_mean:.5f}, 95% CI=[{f_lo:.5f}, {f_hi:.5f}]"
+        )

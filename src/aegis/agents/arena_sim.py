@@ -18,12 +18,13 @@ from aegis.agents.base import (
     SubmitAction,
 )
 from aegis.agents.baselines import FixedASMM, PennyJumper
-from aegis.agents.informed import InformedTrader, InformedTraderConfig, ToxicityCamouflage
+from aegis.agents.config import load_adversaries_config, load_baselines_config
+from aegis.agents.informed import InformedTrader, ToxicityCamouflage
 from aegis.agents.latency_arb import LatencyArbitrageur
-from aegis.agents.momentum_ignition import MomentumIgnition, MomentumIgnitionConfig
-from aegis.agents.noise import NoiseTrader, NoiseTraderConfig
+from aegis.agents.momentum_ignition import MomentumIgnition
+from aegis.agents.noise import NoiseTrader
 from aegis.agents.quote_stuffer import QuoteStuffer
-from aegis.agents.sweeper import Sweeper, SweeperConfig
+from aegis.agents.sweeper import Sweeper
 from aegis.core.config import ScenarioConfig
 from aegis.core.rng import RngStreams
 from aegis.core.types import Fill, Order, OrderType, Side
@@ -163,6 +164,8 @@ def _register_world_agents(
     subject_fills: list[Fill],
 ) -> dict[str, tuple[BaseAgent, bool]]:
     """Instantiate and register subject, noise, enabled adversaries, and rival MMs."""
+    adv_cfg = load_adversaries_config()
+    base_cfg = load_baselines_config()
     arena.register_agent(
         subject_agent.agent_id,
         latency=LatencyModel(scenario.our_latency_us_median, scenario.our_latency_sigma),
@@ -173,51 +176,44 @@ def _register_world_agents(
     agents: dict[str, tuple[BaseAgent, bool]] = {subject_agent.agent_id: (subject_agent, False)}
     arena.register_agent("noise", latency=LatencyModel(250.0, 0.35))
     agents["noise"] = (
-        NoiseTrader("noise", streams.spawn("agent:noise"), NoiseTraderConfig()),
+        NoiseTrader("noise", streams.spawn("agent:noise"), adv_cfg.noise),
         False,
     )
 
     if mix.enable_informed and scenario.informed_share > 0.0:
-        inf = InformedTrader(
-            "informed",
-            streams.spawn("agent:informed"),
-            InformedTraderConfig(lead_ms=scenario.informed_lead_ms),
-        )
+        inf_cfg = adv_cfg.informed.model_copy(update={"lead_ms": scenario.informed_lead_ms})
+        inf = InformedTrader("informed", streams.spawn("agent:informed"), inf_cfg)
         arena.register_agent("informed", latency=LatencyModel(120.0, 0.25))
         agents["informed"] = (inf, True)
 
     if mix.enable_camouflage and scenario.camouflage_enabled:
-        camo = ToxicityCamouflage("camouflage", streams.spawn("agent:camouflage"))
+        camo = ToxicityCamouflage(
+            "camouflage", streams.spawn("agent:camouflage"), adv_cfg.camouflage
+        )
         arena.register_agent("camouflage", latency=LatencyModel(150.0, 0.25))
         agents["camouflage"] = (camo, True)
 
     if mix.enable_momentum_ignition and scenario.momentum_ignition_rate > 0.0:
-        mom = MomentumIgnition(
-            "mom_ign",
-            streams.spawn("agent:mom_ign"),
-            MomentumIgnitionConfig(
-                ignition_prob_per_step=min(1.0, scenario.momentum_ignition_rate)
-            ),
+        mom_cfg = adv_cfg.momentum_ignition.model_copy(
+            update={"ignition_prob_per_step": min(1.0, scenario.momentum_ignition_rate)}
         )
+        mom = MomentumIgnition("mom_ign", streams.spawn("agent:mom_ign"), mom_cfg)
         arena.register_agent("mom_ign", latency=LatencyModel(150.0, 0.25))
         agents["mom_ign"] = (mom, False)
 
     if mix.enable_quote_stuffer and scenario.quote_stuffer_rate > 0.0:
-        stuffer = QuoteStuffer("stuffer", streams.spawn("agent:stuffer"))
+        stuffer = QuoteStuffer("stuffer", streams.spawn("agent:stuffer"), adv_cfg.quote_stuffer)
         arena.register_agent("stuffer", latency=LatencyModel(80.0, 0.2))
         agents["stuffer"] = (stuffer, False)
 
     if mix.enable_sweeper and scenario.sweeper_rate > 0.0:
-        sweeper = Sweeper(
-            "sweeper",
-            streams.spawn("agent:sweeper"),
-            SweeperConfig(sweep_prob=min(1.0, scenario.sweeper_rate)),
-        )
+        swp_cfg = adv_cfg.sweeper.model_copy(update={"sweep_prob": min(1.0, scenario.sweeper_rate)})
+        sweeper = Sweeper("sweeper", streams.spawn("agent:sweeper"), swp_cfg)
         arena.register_agent("sweeper", latency=LatencyModel(150.0, 0.2))
-        agents["sweeper"] = (sweeper, False)
+        agents["sweeper"] = (sweeper, True)
 
     if mix.enable_latency_arb and scenario.latency_arb_enabled:
-        lat_arb = LatencyArbitrageur("lat_arb", streams.spawn("agent:lat_arb"))
+        lat_arb = LatencyArbitrageur("lat_arb", streams.spawn("agent:lat_arb"), adv_cfg.latency_arb)
         arena.register_agent(
             "lat_arb", latency=LatencyModel(lat_arb.config.latency_us_median, 0.15)
         )
@@ -228,10 +224,16 @@ def _register_world_agents(
         rival_lat = 0.5 * (lo + hi)
         if scenario.rival_mm_count >= 1:
             arena.register_agent("rival_as", latency=LatencyModel(rival_lat, 0.3))
-            agents["rival_as"] = (FixedASMM("rival_as", streams.spawn("agent:rival_as")), False)
+            agents["rival_as"] = (
+                FixedASMM("rival_as", streams.spawn("agent:rival_as"), base_cfg.fixed_as_mm),
+                False,
+            )
         if scenario.rival_mm_count >= 2:
             arena.register_agent("rival_pj", latency=LatencyModel(lo, 0.25))
-            agents["rival_pj"] = (PennyJumper("rival_pj", streams.spawn("agent:rival_pj")), False)
+            agents["rival_pj"] = (
+                PennyJumper("rival_pj", streams.spawn("agent:rival_pj"), base_cfg.penny_jumper),
+                False,
+            )
 
     return agents
 

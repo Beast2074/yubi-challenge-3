@@ -330,3 +330,84 @@ def test_arena_stp_invariant_catches_no_stp_mutation() -> None:
     )
     arena.run()
     assert len(fills) == 2
+
+
+def test_inv03_conservation_catches_broken_fee_ledger_mutation() -> None:
+    """INV-03 conservation check must fail when maker rebate/fee accounting is corrupted."""
+    from aegis.exchange.journal import ExchangeAccount, apply_fills_to_accounts, assert_conservation
+
+    book = OrderBook(tick_size=0.01, lot_size=1)
+    book.submit(Order("m1", "mm", Side.SELL, 100.00, 3, OrderType.LIMIT, 0))
+    res = book.submit(Order("t1", "taker", Side.BUY, 100.00, 3, OrderType.IOC, 10))
+    assert len(res.fills) == 2
+
+    # Clean accounts pass INV-03
+    clean_accounts: dict[str, ExchangeAccount] = {}
+    clean_fees = apply_fills_to_accounts(res.fills, clean_accounts, 0.0)
+    assert_conservation(clean_accounts, clean_fees)
+
+    # Mutation: drop maker rebate when crediting accounts while keeping full taker fee in exchange
+    bad_accounts: dict[str, ExchangeAccount] = {}
+    mutated_fills = tuple(
+        Fill(
+            exec_id=f.exec_id,
+            client_order_id=f.client_order_id,
+            agent_id=f.agent_id,
+            side=f.side,
+            price=f.price,
+            qty=f.qty,
+            fee=0.0 if f.is_maker else f.fee,  # BUG: drops maker rebate
+            ts_sim_ns=f.ts_sim_ns,
+            is_maker=f.is_maker,
+        )
+        for f in res.fills
+    )
+    apply_fills_to_accounts(mutated_fills, bad_accounts, 0.0)
+    with pytest.raises(AssertionError, match="INV-03"):
+        assert_conservation(bad_accounts, clean_fees)
+
+
+def test_inv04_determinism_catches_unseeded_latency_mutation() -> None:
+    """INV-04 journal/state determinism check must fail on unseeded RNG latency mutation."""
+    import random
+
+    from aegis.exchange.engine import Arena, LatencyModel
+
+    class MutatedUnseededLatency(LatencyModel):
+        def sample_ns(self, rng: object) -> int:
+            del rng
+            return random.randint(10_000, 999_999)  # BUG: global unseeded stdlib random
+
+    scenario = ScenarioConfig(
+        name="mut_inv04",
+        tick_size=0.01,
+        lot_size=1,
+        initial_price=100.0,
+        episode_seconds=10,
+        our_latency_us_median=100.0,
+        our_latency_sigma=0.2,
+        rival_latency_us_median_range=(100.0, 200.0),
+        maker_rebate_per_share=0.001,
+        taker_fee_per_share=0.002,
+        starting_capital=100_000.0,
+        base_volatility=0.01,
+        jump_intensity=0.0,
+        noise_arrival_rate=1.0,
+        informed_share=0.0,
+    )
+
+    def _run_mutated() -> str:
+        arena = Arena(scenario, master_seed=77)
+        arena.register_agent("mm", latency=MutatedUnseededLatency(100.0, 0.2))
+        arena.register_agent("taker", latency=MutatedUnseededLatency(100.0, 0.2))
+        for i in range(10):
+            arena.schedule_submit(
+                Order(f"s-{i}", "mm", Side.SELL, 100.01, 2, OrderType.LIMIT, i * 1_000)
+            )
+            arena.schedule_submit(
+                Order(f"b-{i}", "taker", Side.BUY, 100.01, 2, OrderType.IOC, i * 1_000)
+            )
+        return arena.run().journal_hash
+
+    hashes = {_run_mutated() for _ in range(3)}
+    assert len(hashes) > 1, "Unseeded latency mutation was expected to violate INV-04 determinism"
