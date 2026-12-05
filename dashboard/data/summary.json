@@ -498,7 +498,7 @@
     ],
     "total_a5_episodes": 1600,
     "total_ablation_episodes": 1440,
-    "toxicity_weights_sha256": "2014e22e841b02f67b5e681667115c50b2dfb6017947928ee808bbcacbc60678"
+    "toxicity_weights_sha256": "e670dc81b438edf2380a31946a9e0c26d9bd3e3762bc376a6ce4373526a54a68"
   },
   "replay_audit": {
     "conservative_digest": "9faba5f9b1614c0304a345b87a6948bef38bfe7521d85c2a9ffad792eae4f2ab",

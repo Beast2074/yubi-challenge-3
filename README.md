@@ -45,7 +45,7 @@ flowchart LR
 - Latency (`INV-14`, Linux Docker): `arena_full = 54600.1 ev/s`, `book_only = 186365.6 orders/s`, step `p50 = 63.49 us`, `p95 = 94.52 us`, `p99 = 136.63 us` (`< 500 us` SLA).
 - `3x` stress suite (`30` episodes): `max|inv| = 50 <= 50` (`invariant_inv01_ok=True`).
 - Replay audit (`INV-04`, `120` frames): `exact_fills=39`, `conservative_fills=39`, `exact_deterministic=True`, `conservative_le_exact=True`.
-- Toxicity (`tier1-round2-v1`, SHA-256 `2014e22e841b...`): `train_auc_tier1 = 0.5792`, `train_auc_tier2 = 0.5927`, `val_ece_after = 0.0056`.
+- Toxicity (`tier1-round2-v1`, SHA-256 `e670dc81b438...`): `train_auc_tier1 = 0.5792`, `train_auc_tier2 = 0.5927`, `val_ece_after = 0.0056`.
 
 ## Component Ablation (`A0..A5`, `n=240` Paired Episodes)
 

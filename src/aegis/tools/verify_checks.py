@@ -428,7 +428,11 @@ def check_v12_artifact_provenance() -> CheckResult:
 
     manifest = orjson.loads((full_dir / "manifest.json").read_bytes())
     w_path = ROOT / "configs" / "agents" / "toxicity_weights.json"
-    actual_w = hashlib.sha256(w_path.read_bytes()).hexdigest() if w_path.is_file() else "missing"
+    actual_w = (
+        hashlib.sha256(w_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        if w_path.is_file()
+        else "missing"
+    )
     if manifest.get("toxicity_weights_sha256") != actual_w:
         return CheckResult(
             "V12", "Artifact provenance", "FAIL", "toxicity_weights SHA-256 mismatch"

@@ -110,7 +110,7 @@ class ToxicityWeights:
             "train_auc_tier2": self.train_auc_tier2,
             "val_ece_after": self.val_ece_after,
         }
-        path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        path.write_bytes((json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8"))
 
     @classmethod
     def load(cls, path: Path) -> ToxicityWeights:

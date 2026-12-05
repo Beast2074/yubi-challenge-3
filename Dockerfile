@@ -27,7 +27,7 @@ FROM runtime-base AS test
 USER root
 COPY configs/locks/requirements-dev.lock /tmp/requirements-dev.lock
 RUN /opt/venv/bin/pip install --no-cache-dir --retries 5 --default-timeout 120 --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements-dev.lock
-COPY --chown=aegis:aegis pyproject.toml uv.lock requirements.lock Makefile .gitattributes .gitignore .dockerignore ./
+COPY --chown=aegis:aegis pyproject.toml uv.lock requirements.lock Makefile .gitattributes .gitignore .dockerignore Dockerfile ./
 COPY --chown=aegis:aegis tests ./tests
 COPY --chown=aegis:aegis docs ./docs
 COPY --chown=aegis:aegis artifacts/full ./artifacts/full

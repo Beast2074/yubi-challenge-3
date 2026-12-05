@@ -546,7 +546,7 @@ def check_v17_dashboard_integrity(root: Path = ROOT) -> CheckResult:
     summary = orjson.loads((dash / "data" / "summary.json").read_bytes())
     sub = orjson.loads((root / "artifacts" / "full" / "submission_numbers.json").read_bytes())
     weights_sha = hashlib.sha256(
-        (root / "configs" / "agents" / "toxicity_weights.json").read_bytes()
+        (root / "configs" / "agents" / "toxicity_weights.json").read_bytes().replace(b"\r\n", b"\n")
     ).hexdigest()
 
     if summary.get("a5_by_scenario") != sub.get("a5_by_scenario"):

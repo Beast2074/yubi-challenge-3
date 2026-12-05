@@ -56,7 +56,7 @@ def build_dashboard_summary(root: Path = ROOT) -> dict[str, Any]:
     env = _load_json(full_dir / "env.json")
     weights_path = root / "configs" / "agents" / "toxicity_weights.json"
     weights = _load_json(weights_path)
-    weights_sha = hashlib.sha256(weights_path.read_bytes()).hexdigest()
+    weights_sha = hashlib.sha256(weights_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
     a5_rows: list[dict[str, Any]] = list(sub["a5_by_scenario"])
     pnls = np.array([float(r["mean_pnl"]) for r in a5_rows], dtype=np.float64)
