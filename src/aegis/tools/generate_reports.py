@@ -34,7 +34,9 @@ def _extract_summary_distributions(results_path: Path) -> dict[str, dict[str, li
     if not results_path.is_file():
         return {}
     raw = orjson.loads(results_path.read_bytes())
-    rows = raw.get("main_a5", []) if isinstance(raw, dict) else []
+    rows = (
+        raw if isinstance(raw, list) else (raw.get("main_a5", []) if isinstance(raw, dict) else [])
+    )
     by_scen: dict[str, dict[str, list[float]]] = {}
     for row in rows:
         scen = str(row["scenario"])
@@ -44,7 +46,8 @@ def _extract_summary_distributions(results_path: Path) -> dict[str, dict[str, li
         bucket["pnl"].append(round(float(row["pnl"]), 4))
         bucket["markout_1s"].append(round(float(row["mean_markout_1s"]), 6))
         bucket["max_drawdown_pct"].append(round(float(row["max_drawdown_pct"]), 5))
-        bucket["uptime_pct"].append(round(float(row["uptime_fraction"]) * 100.0, 2))
+        up_raw = float(row.get("uptime_pct", row.get("uptime_fraction", 1.0) * 100.0))
+        bucket["uptime_pct"].append(round(up_raw, 2))
     return by_scen
 
 
@@ -95,12 +98,15 @@ def build_dashboard_summary(root: Path = ROOT) -> dict[str, Any]:
             "arena_full_events_per_s": float(sub["latency_bench"]["arena_full_events_per_s"]),
         },
         "a5_by_scenario": a5_rows,
+        "scenario_ci_95": list(sub.get("scenario_ci_95", [])),
+        "per_scenario_a5_vs_a0": list(sub.get("per_scenario_a5_vs_a0", [])),
         "ablation_overall": ablation_overall,
         "ablation_paired_stats": list(sub["ablation_paired_stats"]),
         "league_standings": list(sub["league_standings"]),
         "latency_bench": dict(sub["latency_bench"]),
         "replay_audit": dict(sub["replay_audit"]),
         "stress_summary": dict(sub["stress_summary"]),
+        "toxicity_eval": dict(sub.get("toxicity_eval", {})),
         "toxicity_model": {
             "version": str(weights.get("version", "tier1")),
             "train_auc_tier1": round(float(weights["train_auc_tier1"]), 4),
@@ -176,6 +182,15 @@ def render_readme(summary: dict[str, Any], root: Path = ROOT) -> str:
             f"{r['mean_markout_1s']:+.5f} | {r['mean_abs_inv']:.2f} |"
         )
 
+    tox_ev = summary.get("toxicity_eval", {})
+    tox_extra = (
+        f", `test_id_auc = {tox_ev['test_id_auc']:.4f}` "
+        f"(ECE `{tox_ev['test_id_ece']:.4f}`), "
+        f"`test_ood_auc = {tox_ev['test_ood_auc']:.4f}` "
+        f"(ECE `{tox_ev['test_ood_ece']:.4f}`)"
+        if tox_ev
+        else ""
+    )
     parts = [
         "# AEGIS-MM\n",
         "**A toxicity-aware, self-adapting, risk-governed market-making agent "
@@ -187,8 +202,8 @@ def render_readme(summary: dict[str, Any], root: Path = ROOT) -> str:
         "<!-- RUN_COMMAND -->\n```bash\ndocker build -t aegis . && docker run --rm aegis\n```"
         "\n<!-- /RUN_COMMAND -->\n",
         "- Expected runtime: `< 120 s` under `--cpus=2 --memory=2g --network none` "
-        "(typically ~3–5 s with pre-warmed Numba AOT cache).",
-        "- Deterministic demo seed (`quick.yaml`, seed `2000`): produces byte-identical "
+        "(runs 10 test seeds x 3 scenarios x 300 s = 30 episodes with pre-warmed Numba cache).",
+        "- Deterministic quick batch (`quick.yaml`): produces byte-identical aggregated "
         "`journal_hash`, `state_hash`, and `run_digest` across repeated offline runs.\n",
         "## Architecture\n",
         "```mermaid\nflowchart LR",
@@ -223,7 +238,7 @@ def render_readme(summary: dict[str, Any], root: Path = ROOT) -> str:
         f"`{meta['toxicity_weights_sha256'][:TOX_SHA_LEN]}...`): "
         f"`train_auc_tier1 = {tox['train_auc_tier1']:.4f}`, "
         f"`train_auc_tier2 = {tox['train_auc_tier2']:.4f}`, "
-        f"`val_ece_after = {tox['val_ece_after']:.4f}`.\n",
+        f"`val_ece_after = {tox['val_ece_after']:.4f}`{tox_extra}.\n",
         "## Component Ablation (`A0..A5`, `n=240` Paired Episodes)\n",
         *abl_lines,
         "",
@@ -244,7 +259,7 @@ def render_readme(summary: dict[str, Any], root: Path = ROOT) -> str:
         "| `INV-07` | Price collar & token-bucket rate clamping | `RiskGovernor` tests |",
         "| `INV-08` | Safe reconnect & open-order reconcile | `FaultInjectingGateway` |",
         "| `INV-09` | Zero lookahead in feature/label binding | Delayed maturation queue |",
-        "| `INV-10` | GLFT vs backward HJB `< 3%` interior parity | `scipy.linalg.expm` parity |",
+        "| `INV-10` | GLFT vs backward HJB `< 0.5%` interior parity | `scipy.linalg.expm` parity |",
         "| `INV-11` | Fast book matches slow FIFO reference | 500+ stream diff + mutations |",
         "| `INV-12` | Deterministic Tier-0 fallback on NaN/ECE | `OnlineToxicityEstimator` |",
         "| `INV-13` | Strictly disjoint train/val/test seeds | `test_seed_split.py` |",
@@ -278,6 +293,7 @@ def render_submission(summary: dict[str, Any], root: Path = ROOT) -> str:
     lat = summary["latency_bench"]
     stress = summary["stress_summary"]
     tox = summary["toxicity_model"]
+    tox_ev = summary.get("toxicity_eval", {})
     rep = summary["replay_audit"]
 
     ab_map = {str(r["agent"]): r for r in summary["ablation_overall"]}
@@ -322,12 +338,19 @@ def render_submission(summary: dict[str, Any], root: Path = ROOT) -> str:
         "by committed evaluation JSON (`dashboard/data/summary.json`) showing scenario benchmarks, "
         "paired ablations, markouts, calibration grid, rival league, and stress/replay audits.\n",
         "## 4. System Architecture & Technical Approach\n",
-        "The `Arena` orders messages deterministically via `(arrival_ts_ns, seq_id)` "
+        f"`Arena` orders messages deterministically via `(arrival_ts_ns, seq_id)` "
         "over hierarchical `PCG64` `SeedSequence` streams (`INV-04`). Updates flow through `O(1)` "
         "Numba circular buffers, side-aligned online L2 logistic toxicity inference "
         f"(`train_auc_tier1={tox['train_auc_tier1']:.4f}` vs offline teacher "
-        f"`{tox['train_auc_tier2']:.4f}`, isotonic/Platt `val_ece_after="
-        f"{tox['val_ece_after']:.4f}`) matured strictly post-horizon (`INV-09`), and a contextual "
+        f"`{tox['train_auc_tier2']:.4f}`, isotonic/Platt `val_ece_after={tox['val_ece_after']:.4f}`"
+        + (
+            f", test ID AUC `{tox_ev['test_id_auc']:.4f}` / ECE `{tox_ev['test_id_ece']:.4f}`, "
+            f"OOD AUC `{tox_ev['test_ood_auc']:.4f}` / ECE `{tox_ev['test_ood_ece']:.4f}`"
+            if tox_ev
+            else ""
+        )
+        + ") "
+        "matured strictly post-horizon (`INV-09`), and a contextual "
         "Thompson bandit with window-boundary CUSUM resets and fill-rate PI anti-starvation. "
         "Upstream `O(active)` `OrderFSM` and `RiskGovernor` clamp worst-case exposure over "
         "`RESTING + PENDING_NEW + PENDING_CANCEL`.\n",
@@ -336,7 +359,7 @@ def render_submission(summary: dict[str, Any], root: Path = ROOT) -> str:
         "mocks: differential testing against an independent list-based FIFO book plus mutation "
         "checks (`INV-11`), strict `Q_max` capping including in-flight cancels (`INV-01`), "
         "idempotent `OrderFSM` bounded deduplication (`INV-02`, `INV-08`), "
-        "`scipy.linalg.expm` backward-HJB interior parity `< 3%` (`INV-10`), "
+        "`scipy.linalg.expm` backward-HJB interior parity `< 0.5%` (`INV-10`), "
         "`NaN`/ECE-degradation deterministic Tier-0 fallback (`INV-12`), and strict train/val/test "
         "seed separation (`INV-13`), verified locally and inside pinned Linux Docker.\n",
         "## 6. Empirical Benchmarks & Performance Metrics\n",

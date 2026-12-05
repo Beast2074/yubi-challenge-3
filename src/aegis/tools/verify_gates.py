@@ -11,13 +11,23 @@ import shutil
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any
 
 import orjson
-import yaml
 
-from aegis.tools.generate_reports import LIVE_GATEWAY_SENTENCE
-from aegis.tools.verify_checks import ROOT, CheckResult, run_cmd
+from aegis.tools.submission_audit import check_v02_submission_md
+from aegis.tools.verify_checks import ROOT, CheckResult, run_cmd, tail_line
+
+__all__ = [
+    "check_v02_submission_md",
+    "check_v04_clean_docker_build",
+    "check_v09_invariant_coverage",
+    "check_v11_no_hardcoding_leakage",
+    "check_v13_secrets_and_size",
+    "check_v15_git_and_deadline",
+    "check_v16_readme_command",
+    "check_v17_dashboard_integrity",
+    "check_v19_docs_present",
+]
 
 PLOTLY_URL = "https://cdn.plot.ly/plotly-2.35.2.min.js"
 PLOTLY_SRI = "sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
@@ -61,127 +71,6 @@ SECRET_PATTERNS = (
 )
 
 
-def _allowed_submission_numbers(root: Path) -> set[str]:
-    """Build exact string whitelist of verified metrics allowed inside `SUBMISSION.md`."""
-    sub = orjson.loads((root / "artifacts" / "full" / "submission_numbers.json").read_bytes())
-    manifest = orjson.loads((root / "artifacts" / "full" / "manifest.json").read_bytes())
-    weights = orjson.loads((root / "configs" / "agents" / "toxicity_weights.json").read_bytes())
-    risk_cfg = yaml.safe_load((root / "configs" / "risk.yaml").read_text(encoding="utf-8"))
-
-    allowed: set[str] = {
-        "0",
-        "1",
-        "2",
-        "3",
-        "4",
-        "5",
-        "6",
-        "7",
-        "8",
-        "10",
-        "12",
-        "14",
-        "18",
-        "200",
-        "240",
-        "300",
-        "500",
-        "800",
-        "2000",
-        "2199",
-        "3%",
-        "3x",
-        "1s",
-        "5s",
-        "200ms",
-        str(int(risk_cfg["q_max"])),
-        str(int(manifest["total_a5_episodes"])),
-        str(int(sub["n_test_seeds"])),
-        str(int(sub["n_scenarios"])),
-        str(int(sub["episode_seconds"])),
-        f"{weights['train_auc_tier1']:.4f}",
-        f"{weights['train_auc_tier2']:.4f}",
-        f"{weights['val_ece_after']:.4f}",
-    }
-
-    total_fills = sum(int(r["total_fills"]) for r in sub["a5_by_scenario"])
-    dd_worst = max(float(r["worst_max_dd_pct"]) for r in sub["a5_by_scenario"])
-    max_inv = max(int(r["max_abs_inv"]) for r in sub["a5_by_scenario"])
-    allowed.update({f"{total_fills:,}", str(total_fills), f"{dd_worst:.4f}%", str(max_inv)})
-
-    def _add_nums(obj: Any) -> None:
-        if isinstance(obj, bool):
-            return
-        if isinstance(obj, int):
-            allowed.add(str(obj))
-            allowed.add(f"{obj:,}")
-        elif isinstance(obj, float):
-            allowed.update(
-                {
-                    f"{obj:.2f}",
-                    f"{obj:+.2f}",
-                    f"{obj:.4f}",
-                    f"{obj:.4f}%",
-                    f"{obj:.1f}",
-                    f"{obj:.5f}",
-                    f"{obj:.2e}",
-                }
-            )
-        elif isinstance(obj, dict):
-            for v in obj.values():
-                _add_nums(v)
-        elif isinstance(obj, list):
-            for v in obj:
-                _add_nums(v)
-
-    _add_nums(sub)
-    return allowed
-
-
-def check_v02_submission_md(root: Path = ROOT) -> CheckResult:
-    """V02: Validate `SUBMISSION.md` word limit, sections, scope note, and number provenance."""
-    path = root / "SUBMISSION.md"
-    if not path.is_file():
-        return CheckResult("V02", "SUBMISSION.md schema", "FAIL", "Missing SUBMISSION.md")
-    text = path.read_text(encoding="utf-8")
-    words = len(re.findall(r"\S+", text))
-    if words > 800:
-        return CheckResult("V02", "SUBMISSION.md schema", "FAIL", f"Word count {words} > 800")
-
-    missing_secs = [f"## {i}." for i in range(1, 9) if f"## {i}." not in text]
-    if missing_secs:
-        return CheckResult(
-            "V02", "SUBMISSION.md schema", "FAIL", f"Missing sections: {missing_secs}"
-        )
-    if LIVE_GATEWAY_SENTENCE not in text:
-        return CheckResult(
-            "V02", "SUBMISSION.md schema", "FAIL", "Missing live gateway scope sentence"
-        )
-
-    allowed = _allowed_submission_numbers(root)
-    sec4_7 = text.split("## 4.", 1)[1].split("## 8.", 1)[0]
-    cleaned = re.sub(r"^##\s+\d+\..*$", "", sec4_7, flags=re.MULTILINE)
-    cleaned = re.sub(
-        r"INV-\d+|Tier-?[012]|A[0-5]|PCG64|O\(1\)|V18|L2|\b(?:1s|5s|200ms|3x|p50|p95|p99)\b",
-        "",
-        cleaned,
-    )
-    tokens = re.findall(r"[+-]?\d[\d,]*(?:\.\d+)?(?:e[+-]?\d+)?%?", cleaned)
-    ungrounded = [t for t in tokens if t.lstrip("+") not in allowed and t not in allowed]
-    if ungrounded:
-        return CheckResult(
-            "V02", "SUBMISSION.md schema", "FAIL", f"Ungrounded metric tokens: {ungrounded[:5]}"
-        )
-
-    fill_count = text.count("<FILL>")
-    return CheckResult(
-        "V02",
-        "SUBMISSION.md schema",
-        "PASS",
-        f"words={words}<=800, 8 sections, provenance verified (placeholders={fill_count})",
-    )
-
-
 def check_v04_clean_docker_build(root: Path = ROOT) -> CheckResult:
     """V04: Verify runtime Docker build succeeds as non-root `aegis` with prewarmed Numba."""
     docker_exe = shutil.which("docker")
@@ -200,8 +89,9 @@ def check_v04_clean_docker_build(root: Path = ROOT) -> CheckResult:
         [docker_exe, "build", "--target", "runtime", "-t", "aegis:latest", "."], cwd=root
     )
     if build.returncode != 0:
-        tail = (build.stdout + "\n" + build.stderr).strip().splitlines()[-1]
-        return CheckResult("V04", "Clean-room Docker build", "FAIL", f"Docker build failed: {tail}")
+        return CheckResult(
+            "V04", "Clean-room Docker build", "FAIL", f"Docker build failed: {tail_line(build)}"
+        )
 
     insp = run_cmd([docker_exe, "image", "inspect", "aegis:latest"], cwd=root)
     if insp.returncode != 0:
@@ -501,8 +391,9 @@ def check_v16_readme_command(root: Path = ROOT) -> CheckResult:
     for part in parts:
         proc = run_cmd(shlex.split(part), cwd=root)
         if proc.returncode != 0:
-            tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-1]
-            return CheckResult("V16", "README command works", "FAIL", f"Failed `{part}`: {tail}")
+            return CheckResult(
+                "V16", "README command works", "FAIL", f"Failed `{part}`: {tail_line(proc)}"
+            )
         last_out = proc.stdout + "\n" + proc.stderr
     if "state_hash" not in last_out or "pnl" not in last_out:
         return CheckResult(
@@ -559,6 +450,14 @@ def check_v17_dashboard_integrity(root: Path = ROOT) -> CheckResult:
     if summary.get("meta", {}).get("toxicity_weights_sha256") != weights_sha:
         return CheckResult(
             "V17", "Dashboard integrity", "FAIL", "summary.json toxicity_weights SHA mismatch"
+        )
+    dists = summary.get("scenario_distributions", {})
+    if len(dists) != 8 or any(len(v.get("pnl", [])) < 200 for v in dists.values()):
+        return CheckResult(
+            "V17",
+            "Dashboard integrity",
+            "FAIL",
+            "summary.json missing 8x200 scenario distributions",
         )
     return CheckResult(
         "V17",

@@ -21,7 +21,7 @@ import yaml
 from aegis import __version__
 from aegis.agents.aegis_agent import DEFAULT_TOXICITY_WEIGHTS_PATH
 from aegis.core.config import AegisConfig, EvalConfig, ScenarioConfig
-from aegis.core.hashing import hash_object
+from aegis.core.hashing import compute_code_config_sha256, hash_object
 from aegis.core.types import Fill, Order, OrderType, Side
 from aegis.eval.ablation import (
     ABLATION_VARIANTS,
@@ -31,6 +31,8 @@ from aegis.eval.ablation import (
 from aegis.eval.latency_bench import LatencyBenchResult, run_latency_benchmark
 from aegis.eval.league import run_league_suite
 from aegis.eval.metrics import EpisodeSummary, GroupSummary, aggregate_episodes
+from aegis.eval.stats import holm_bonferroni, paired_bootstrap_ci, wilcoxon_signed_rank
+from aegis.eval.tox_eval import evaluate_toxicity_splits
 from aegis.exchange.engine import Arena
 from aegis.gateway.replay_gateway import ReplayFillModel, ReplayGateway, frames_from_journal_bytes
 
@@ -244,6 +246,15 @@ def run_stress_suite(cfg: AegisConfig, *, output_dir: Path) -> dict[str, object]
     return out
 
 
+def _bootstrap_mean_ci95(values: list[float], *, n_resamples: int = 10_000) -> tuple[float, float]:
+    arr = np.asarray(values, dtype=np.float64)
+    rng = np.random.default_rng(42)
+    idx = rng.integers(0, len(arr), size=(n_resamples, len(arr)))
+    means = arr[idx].mean(axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return round(float(lo), 4), round(float(hi), 4)
+
+
 def run_eval_pipeline(
     mode: str,
     *,
@@ -261,7 +272,7 @@ def run_eval_pipeline(
             range(eval_cfg.seeds_test.start, eval_cfg.seeds_test.start + eval_cfg.quick_seeds)
         )
         ablation_seeds = main_seeds
-        ep_sec = episode_seconds_override or 120
+        ep_sec = episode_seconds_override or eval_cfg.quick_episode_seconds
         league_seeds = main_seeds[:5]
     elif mode == "full":
         scenarios = all_scenarios
@@ -269,7 +280,7 @@ def run_eval_pipeline(
             range(eval_cfg.seeds_test.start, eval_cfg.seeds_test.start + eval_cfg.full_seeds)
         )
         ablation_seeds = list(range(eval_cfg.seeds_test.start, eval_cfg.seeds_test.start + 30))
-        ep_sec = episode_seconds_override or 300
+        ep_sec = episode_seconds_override or eval_cfg.full_episode_seconds
         league_seeds = list(range(eval_cfg.seeds_test.start, eval_cfg.seeds_test.start + 15))
     else:
         raise ValueError(f"Unsupported eval pipeline mode: {mode!r}")
@@ -329,6 +340,55 @@ def run_eval_pipeline(
     replay_audit = run_replay_verification(cfg)
     stress_res = run_stress_suite(cfg, output_dir=output_dir)
 
+    # Per-scenario A5 vs 0 95% CI and paired A5 vs A0 per scenario with Holm adjustment
+    scen_ci95: list[dict[str, object]] = []
+    per_sc_vs_a0_raw: list[tuple[str, float, float, float, float, float, int]] = []
+    for sc in scenarios:
+        sc_vals = [e.pnl for e in all_a5_episodes if e.scenario == sc.name]
+        lo95, hi95 = _bootstrap_mean_ci95(sc_vals)
+        scen_ci95.append(
+            {
+                "scenario": sc.name,
+                "n_seeds": len(sc_vals),
+                "mean_pnl": round(float(np.mean(sc_vals)), 4),
+                "ci_low_95": lo95,
+                "ci_high_95": hi95,
+                "strictly_positive_ci": lo95 > 0.0,
+            }
+        )
+        a5_map = {
+            e.seed: e.pnl for e in ablation_episodes if e.scenario == sc.name and e.agent == "A5"
+        }
+        a0_map = {
+            e.seed: e.pnl for e in ablation_episodes if e.scenario == sc.name and e.agent == "A0"
+        }
+        common = sorted(set(a5_map) & set(a0_map))
+        if common:
+            v5 = [a5_map[s] for s in common]
+            v0 = [a0_map[s] for s in common]
+            md, medd, plo, phi = paired_bootstrap_ci(v5, v0, n_resamples=10_000, seed=42)
+            _, pr = wilcoxon_signed_rank(v5, v0)
+            per_sc_vs_a0_raw.append((sc.name, md, medd, plo, phi, pr, len(common)))
+
+    holm_adj = holm_bonferroni([r[5] for r in per_sc_vs_a0_raw])
+    per_scen_vs_a0 = [
+        {
+            "scenario": name,
+            "n_pairs": n_p,
+            "mean_diff": round(md, 4),
+            "median_diff": round(medd, 4),
+            "ci_low_95": round(plo, 4),
+            "ci_high_95": round(phi, 4),
+            "p_value_raw": pr,
+            "p_value_holm": pa,
+        }
+        for (name, md, medd, plo, phi, pr, n_p), pa in zip(per_sc_vs_a0_raw, holm_adj, strict=True)
+    ]
+
+    tox_eval = evaluate_toxicity_splits(
+        cfg, scenarios, seeds=main_seeds, episode_seconds=min(120, ep_sec)
+    )
+
     env_meta = build_env_metadata()
     manifest = {
         "mode": mode,
@@ -340,6 +400,7 @@ def run_eval_pipeline(
         "total_a5_episodes": len(all_a5_episodes),
         "total_ablation_episodes": len(ablation_episodes),
         "toxicity_weights_sha256": _sha256_file(DEFAULT_TOXICITY_WEIGHTS_PATH),
+        "code_config_sha256": compute_code_config_sha256(REPO_ROOT),
         "scenario_names": [s.name for s in scenarios],
         "env": env_meta,
     }
@@ -349,12 +410,15 @@ def run_eval_pipeline(
         "n_scenarios": len(scenarios),
         "episode_seconds": ep_sec,
         "a5_by_scenario": [g.to_dict() for g in a5_groups],
+        "scenario_ci_95": scen_ci95,
+        "per_scenario_a5_vs_a0": per_scen_vs_a0,
         "ablation_overall": [g.to_dict() for g in ablation_groups],
         "ablation_paired_stats": [c.to_dict() for c in ablation_stats],
         "league_standings": [s.to_dict() for s in league_standings],
         "latency_bench": lat_bench.to_dict(),
         "replay_audit": replay_audit,
         "stress_summary": stress_res,
+        "toxicity_eval": tox_eval,
     }
 
     output_dir.mkdir(parents=True, exist_ok=True)

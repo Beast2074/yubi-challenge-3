@@ -60,3 +60,29 @@ def chain_hash(prev_hash: str, record: Any) -> str:
     """Advance a rolling hash chain by binding `record` to `prev_hash`."""
     payload = prev_hash.encode("ascii") + b":" + canonical_json_bytes(record)
     return sha256_hex(payload)
+
+
+def compute_code_config_sha256(root: Path) -> str:
+    """Compute canonical LF-normalized SHA-256 across core/strategy/world/eval code and configs."""
+    h = hashlib.sha256()
+    src_root = root / "src" / "aegis"
+    cfg_root = root / "configs"
+    candidates: list[Path] = []
+    if src_root.is_dir():
+        for p in src_root.rglob("*.py"):
+            rel = p.relative_to(root).as_posix()
+            if rel.startswith("src/aegis/tools/"):
+                continue
+            candidates.append(p)
+    if cfg_root.is_dir():
+        for p in cfg_root.rglob("*"):
+            if p.is_file() and p.suffix in {".yaml", ".yml", ".json"}:
+                candidates.append(p)
+
+    for p in sorted(candidates, key=lambda x: x.relative_to(root).as_posix()):
+        rel_bytes = p.relative_to(root).as_posix().encode("utf-8")
+        h.update(rel_bytes)
+        h.update(b"\0")
+        h.update(p.read_bytes().replace(b"\r\n", b"\n"))
+        h.update(b"\0")
+    return h.hexdigest()

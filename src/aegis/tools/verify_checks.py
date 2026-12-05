@@ -65,6 +65,12 @@ def run_cmd(cmd: list[str], cwd: Path = ROOT) -> subprocess.CompletedProcess[str
     )
 
 
+def tail_line(proc: subprocess.CompletedProcess[str]) -> str:
+    """Return final non-empty stdout/stderr line cleanly or exit-code fallback."""
+    lines = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+    return lines[-1] if lines else f"exit={proc.returncode}"
+
+
 def find_uv_cmd() -> list[str] | None:
     """Locate `uv` executable on PATH or user-site Scripts without relying on venv."""
     uv_bin = shutil.which("uv")
@@ -282,13 +288,23 @@ def check_v05_one_command_run() -> CheckResult:
             return CheckResult("V05", "One-command run", "FAIL", "Repeated quick runs diverged")
         if abs(int(sa["final_inventory"])) > int(sa["q_max"]) or int(sa["fill_count"]) <= 0:
             return CheckResult("V05", "One-command run", "FAIL", f"Invalid summary bounds: {sa}")
+        if (
+            int(sa.get("episodes_count", 0)) != 30
+            or int(sa.get("n_seeds", 0)) != 10
+            or int(sa.get("n_scenarios", 0)) != 3
+            or int(sa.get("episode_seconds", 0)) != 300
+            or abs(int(sa.get("max_abs_inventory", 999))) > int(sa["q_max"])
+        ):
+            return CheckResult(
+                "V05", "One-command run", "FAIL", f"Quick spec mismatch (expected 10x3x300s): {sa}"
+            )
         return CheckResult(
             "V05",
             "One-command run",
             "PASS",
             (
-                f"Deterministic CLI run (fills={sa['fill_count']}, "
-                f"pnl={sa['pnl']}, hash={sa['state_hash'][:12]}...)"
+                f"10x3x300s deterministic CLI run (eps={sa['episodes_count']}, "
+                f"fills={sa['fill_count']}, mean_pnl={sa['pnl']}, hash={sa['state_hash'][:12]}...)"
             ),
         )
 
@@ -363,19 +379,21 @@ def check_v07_tests_and_coverage() -> CheckResult:
         ]
     )
     if proc.returncode != 0:
-        tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-1]
-        return CheckResult("V07", "Test suite & coverage", "FAIL", f"pytest failed: {tail}")
+        return CheckResult(
+            "V07", "Test suite & coverage", "FAIL", f"pytest failed: {tail_line(proc)}"
+        )
     perf_proc = run_cmd([py, "-m", "pytest", "-q", "tests/perf", f"--junitxml={junit_perf}"])
     if perf_proc.returncode != 0:
-        tail = (perf_proc.stdout + "\n" + perf_proc.stderr).strip().splitlines()[-1]
-        return CheckResult("V07", "Test suite & coverage", "FAIL", f"perf tests failed: {tail}")
+        return CheckResult(
+            "V07", "Test suite & coverage", "FAIL", f"perf tests failed: {tail_line(perf_proc)}"
+        )
     if not cov_path.is_file():
         return CheckResult("V07", "Test suite & coverage", "FAIL", "Missing coverage.json")
     cov_data = orjson.loads(cov_path.read_bytes())
     pct = float(cov_data["totals"]["percent_covered"])
-    if pct < 75.0:
+    if pct < 85.0:
         return CheckResult(
-            "V07", "Test suite & coverage", "FAIL", f"Branch coverage {pct:.2f}% < 75.0%"
+            "V07", "Test suite & coverage", "FAIL", f"Branch coverage {pct:.2f}% < 85.0%"
         )
     return CheckResult(
         "V07", "Test suite & coverage", "PASS", f"All pytest passed; branch coverage={pct:.2f}%"
@@ -407,8 +425,10 @@ def check_v10_stress_adversarial() -> CheckResult:
 
 
 def check_v12_artifact_provenance() -> CheckResult:
-    """V12: Verify full artifact manifest, weights hash, and strict test-seed provenance."""
+    """V12: Verify full artifact freshness, manifest, weights hash, 1800s spec, and test splits."""
     import hashlib
+
+    from aegis.core.hashing import compute_code_config_sha256
 
     full_dir = ROOT / "artifacts" / "full"
     req_files = (
@@ -427,6 +447,26 @@ def check_v12_artifact_provenance() -> CheckResult:
         )
 
     manifest = orjson.loads((full_dir / "manifest.json").read_bytes())
+    expected_code_sha = compute_code_config_sha256(ROOT)
+    if manifest.get("code_config_sha256") != expected_code_sha:
+        return CheckResult(
+            "V12",
+            "Artifact provenance",
+            "FAIL",
+            "Stale artifacts/full: code_config_sha256 does not match current src/configs",
+        )
+    if (
+        int(manifest.get("episode_seconds", 0)) != 1800
+        or int(manifest.get("n_main_seeds", 0)) != 200
+        or int(manifest.get("n_scenarios", 0)) != 8
+    ):
+        return CheckResult(
+            "V12",
+            "Artifact provenance",
+            "FAIL",
+            f"Manifest does not match 200x8x1800s spec: {manifest}",
+        )
+
     w_path = ROOT / "configs" / "agents" / "toxicity_weights.json"
     actual_w = (
         hashlib.sha256(w_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
@@ -439,12 +479,13 @@ def check_v12_artifact_provenance() -> CheckResult:
         )
 
     results = orjson.loads((full_dir / "results.json").read_bytes())
-    if len(results) < 1600:
+    ablation = orjson.loads((full_dir / "ablation.json").read_bytes())
+    if len(results) < 1600 or len(ablation) < 1440:
         return CheckResult(
             "V12",
             "Artifact provenance",
             "FAIL",
-            f"Expected >=1600 A5 test episodes, got {len(results)}",
+            f"Expected >=1600 A5 & >=1440 ablation episodes, got {len(results)} / {len(ablation)}",
         )
     bad_seeds = [r["seed"] for r in results if not (2000 <= int(r["seed"]) <= 2199)]
     if bad_seeds:
@@ -455,24 +496,28 @@ def check_v12_artifact_provenance() -> CheckResult:
         "V12",
         "Artifact provenance",
         "PASS",
-        f"{len(results)} test episodes verified in [2000,2199]; weights SHA-256 matched",
+        f"{len(results)}x1800s test episodes verified in [2000,2199]; provenance fresh",
     )
 
 
 def check_v20_benchmarks() -> CheckResult:
-    """V20: Verify full benchmarks, latency SLA (INV-14), league, and replay audit."""
+    """V20: Verify full benchmarks, toxicity test/OOD AUC+ECE, INV-14 SLA, league, and replay."""
     sub_path = ROOT / "artifacts" / "full" / "submission_numbers.json"
     if not sub_path.is_file():
         return CheckResult("V20", "Benchmarks produced", "FAIL", "Missing submission_numbers.json")
     sub = orjson.loads(sub_path.read_bytes())
     lat = sub.get("latency_bench", {})
     rep = sub.get("replay_audit", {})
+    tox = sub.get("toxicity_eval", {})
     if (
         len(sub.get("a5_by_scenario", [])) != 8
+        or len(sub.get("scenario_ci_95", [])) != 8
         or len(sub.get("ablation_overall", [])) != 6
         or not sub.get("league_standings")
     ):
         return CheckResult("V20", "Benchmarks produced", "FAIL", "Incomplete benchmark tables")
+    if not {"test_id_auc", "test_id_ece", "test_ood_auc", "test_ood_ece"}.issubset(tox.keys()):
+        return CheckResult("V20", "Benchmarks produced", "FAIL", "Missing toxicity test/OOD eval")
     if (
         float(lat.get("policy_step_p99_us", 9999)) >= 500.0
         or float(lat.get("arena_full_events_per_s", 0)) < 20_000
@@ -485,7 +530,7 @@ def check_v20_benchmarks() -> CheckResult:
         "Benchmarks produced",
         "PASS",
         (
-            f"8 scenarios, 6 ablations, league & replay verified; "
+            f"8 scenarios (1800s), CI+tox(ID/OOD), 6 ablations, league & replay; "
             f"p99={lat['policy_step_p99_us']}us, arena={lat['arena_full_events_per_s']} ev/s"
         ),
     )
@@ -502,8 +547,9 @@ def check_v08_lint_types() -> CheckResult:
     for label, cmd in cmds:
         proc = run_cmd(cmd)
         if proc.returncode != 0:
-            detail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-1]
-            return CheckResult("V08", "Lint and types", "FAIL", f"{label} failed: {detail}")
+            return CheckResult(
+                "V08", "Lint and types", "FAIL", f"{label} failed: {tail_line(proc)}"
+            )
     return CheckResult(
         "V08", "Lint and types", "PASS", "ruff check, ruff format --check, and mypy --strict passed"
     )

@@ -12,8 +12,8 @@ docker build -t aegis . && docker run --rm aegis
 ```
 <!-- /RUN_COMMAND -->
 
-- Expected runtime: `< 120 s` under `--cpus=2 --memory=2g --network none` (typically ~3–5 s with pre-warmed Numba AOT cache).
-- Deterministic demo seed (`quick.yaml`, seed `2000`): produces byte-identical `journal_hash`, `state_hash`, and `run_digest` across repeated offline runs.
+- Expected runtime: `< 120 s` under `--cpus=2 --memory=2g --network none` (runs 10 test seeds x 3 scenarios x 300 s = 30 episodes with pre-warmed Numba cache).
+- Deterministic quick batch (`quick.yaml`): produces byte-identical aggregated `journal_hash`, `state_hash`, and `run_digest` across repeated offline runs.
 
 ## Architecture
 
@@ -28,43 +28,43 @@ flowchart LR
     OMS --> GW
 ```
 
-## Held-Out Test Benchmarks (`seeds_test` `[2000..2199]`, `200` seeds x `8` scenarios, `T=300s`)
+## Held-Out Test Benchmarks (`seeds_test` `[2000..2199]`, `200` seeds x `8` scenarios, `T=1800s`)
 
 | Scenario | Seeds | Mean PnL | Median PnL | Sharpe | Win % | 1s Markout | Worst DD % | Uptime % |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `calm` | 200 | 27.41 | 26.04 | 0.7371 | 96.5% | +0.06656 | 0.1445% | 83.53% |
-| `volatile` | 200 | 178.68 | 96.14 | 0.6816 | 99.0% | +0.13701 | 0.6740% | 69.43% |
-| `high_informed` | 200 | 25.78 | 19.65 | 0.4596 | 97.0% | +0.04447 | 0.1897% | 80.68% |
-| `momentum_ignition` | 200 | 724.84 | 662.16 | 1.2679 | 99.5% | +0.12910 | 0.4717% | 47.95% |
-| `quote_stuffing` | 200 | 3176.99 | 3151.68 | 3.4589 | 100.0% | +0.04496 | 0.2092% | 48.68% |
-| `ood_stress` | 200 | 4105.08 | 4265.31 | 4.3204 | 100.0% | +0.36578 | 0.4482% | 39.97% |
-| `regime_switching` | 200 | 51.24 | 45.06 | 0.9233 | 99.0% | +0.10535 | 0.1137% | 81.12% |
-| `toxicity_camouflage` | 200 | 32.80 | 18.02 | 0.3826 | 89.0% | +0.04208 | 0.1606% | 78.94% |
+| `calm` | 200 | 173.94 | 149.92 | 1.0926 | 97.0% | +0.06934 | 0.8605% | 80.70% |
+| `volatile` | 200 | 3886.41 | 4449.34 | 2.1376 | 100.0% | +0.09839 | 0.4606% | 56.26% |
+| `high_informed` | 200 | 285.76 | 123.75 | 0.8788 | 99.0% | +0.05156 | 0.5275% | 78.37% |
+| `momentum_ignition` | 200 | 6108.82 | 5123.94 | 3.5501 | 100.0% | +0.08606 | 0.8721% | 42.16% |
+| `quote_stuffing` | 200 | 11874.59 | 5423.29 | 1.6503 | 100.0% | +0.05794 | 0.2461% | 50.45% |
+| `ood_stress` | 200 | 16595.39 | 21289.92 | 2.2122 | 100.0% | +0.37980 | 0.6106% | 40.23% |
+| `regime_switching` | 200 | 710.84 | 373.36 | 1.1353 | 99.0% | +0.09367 | 0.7610% | 75.98% |
+| `toxicity_camouflage` | 200 | 434.96 | 257.08 | 0.9341 | 96.0% | +0.05593 | 0.6059% | 75.43% |
 
-- Global `Q_max` compliance (`|q| <= 50`): max `|inv| = 50` (`0` violations across `1600` episodes / `1,091,149` fills).
-- Latency (`INV-14`, Linux Docker): `arena_full = 54600.1 ev/s`, `book_only = 186365.6 orders/s`, step `p50 = 63.49 us`, `p95 = 94.52 us`, `p99 = 136.63 us` (`< 500 us` SLA).
+- Global `Q_max` compliance (`|q| <= 50`): max `|inv| = 50` (`0` violations across `1600` episodes / `7,582,122` fills).
+- Latency (`INV-14`, Linux Docker): `arena_full = 58623.5 ev/s`, `book_only = 189326.9 orders/s`, step `p50 = 63.81 us`, `p95 = 108.23 us`, `p99 = 208.47 us` (`< 500 us` SLA).
 - `3x` stress suite (`30` episodes): `max|inv| = 50 <= 50` (`invariant_inv01_ok=True`).
 - Replay audit (`INV-04`, `120` frames): `exact_fills=39`, `conservative_fills=39`, `exact_deterministic=True`, `conservative_le_exact=True`.
-- Toxicity (`tier1-round2-v1`, SHA-256 `e670dc81b438...`): `train_auc_tier1 = 0.5792`, `train_auc_tier2 = 0.5927`, `val_ece_after = 0.0056`.
+- Toxicity (`tier1-round2-v1`, SHA-256 `e670dc81b438...`): `train_auc_tier1 = 0.5792`, `train_auc_tier2 = 0.5927`, `val_ece_after = 0.0056`, `test_id_auc = 0.6598` (ECE `0.0747`), `test_ood_auc = 0.5662` (ECE `0.1466`).
 
 ## Component Ablation (`A0..A5`, `n=240` Paired Episodes)
 
 | Agent | Paired Eps | Mean PnL | Median PnL | Sharpe | Win % | 1s Markout | Worst DD % |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `A0` | 240 | 462.97 | -78.32 | 0.2851 | 18.3% | -0.02754 | 1.1765% |
-| `A1` | 240 | 6.41 | 27.26 | 0.0293 | 84.2% | +0.10399 | 1.2679% |
-| `A2` | 240 | 283.41 | 43.07 | 0.5795 | 92.1% | +0.08577 | 0.8490% |
-| `A3` | 240 | 1423.40 | 60.95 | 0.5671 | 98.8% | +0.10210 | 0.5746% |
-| `A4` | 240 | 1392.90 | 68.38 | 0.5882 | 98.3% | +0.10117 | 0.5545% |
-| `A5` | 240 | 971.35 | 81.85 | 0.6312 | 97.5% | +0.11788 | 0.3902% |
+| `A0` | 240 | 2170.93 | -406.36 | 0.3308 | 30.4% | -0.01112 | 3.2348% |
+| `A1` | 240 | -364.84 | 147.80 | -0.2464 | 75.0% | +0.09293 | 6.0767% |
+| `A2` | 240 | 1916.34 | 315.24 | 0.8090 | 94.2% | +0.08741 | 1.6638% |
+| `A3` | 240 | 7317.80 | 5002.72 | 0.8182 | 97.9% | +0.10173 | 3.4603% |
+| `A4` | 240 | 7167.33 | 5010.39 | 0.8105 | 97.1% | +0.10278 | 3.3258% |
+| `A5` | 240 | 4318.82 | 1170.18 | 0.7304 | 98.8% | +0.11274 | 0.8605% |
 
 | Comparison | Mean Diff | Median Diff | 95% Bootstrap CI | Holm `p` |
 | --- | ---: | ---: | --- | ---: |
-| `A5 - A0` | +508.38 | +125.865 | [+353.51, +675.89] | 1.93e-22 |
-| `A5 - A1` | +964.93 | +0.933 | [+761.66, +1183.58] | 1.35e-06 |
-| `A5 - A2` | +687.94 | +7.785 | [+519.87, +873.44] | 1.22e-13 |
-| `A5 - A3` | -452.06 | +0.445 | [-648.52, -275.53] | 0.1086 |
-| `A5 - A4` | -421.55 | +0.317 | [-601.30, -257.80] | 0.0603 |
+| `A5 - A0` | +2147.89 | +970.894 | [+1423.22, +2843.22] | 8.81e-24 |
+| `A5 - A1` | +4683.66 | +967.353 | [+3826.50, +5616.99] | 1.00e-27 |
+| `A5 - A2` | +2402.48 | +252.368 | [+1794.53, +3089.01] | 8.90e-20 |
+| `A5 - A3` | -2998.98 | -495.512 | [-3640.99, -2385.09] | 1.96e-15 |
+| `A5 - A4` | -2848.51 | -409.005 | [-3485.53, -2222.33] | 1.07e-14 |
 
 ## Multi-Maker Rival League (`60` Episodes)
 
@@ -90,7 +90,7 @@ flowchart LR
 | `INV-07` | Price collar & token-bucket rate clamping | `RiskGovernor` tests |
 | `INV-08` | Safe reconnect & open-order reconcile | `FaultInjectingGateway` |
 | `INV-09` | Zero lookahead in feature/label binding | Delayed maturation queue |
-| `INV-10` | GLFT vs backward HJB `< 3%` interior parity | `scipy.linalg.expm` parity |
+| `INV-10` | GLFT vs backward HJB `< 0.5%` interior parity | `scipy.linalg.expm` parity |
 | `INV-11` | Fast book matches slow FIFO reference | 500+ stream diff + mutations |
 | `INV-12` | Deterministic Tier-0 fallback on NaN/ECE | `OnlineToxicityEstimator` |
 | `INV-13` | Strictly disjoint train/val/test seeds | `test_seed_split.py` |

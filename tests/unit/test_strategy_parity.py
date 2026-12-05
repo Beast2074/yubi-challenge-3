@@ -88,8 +88,8 @@ def test_glft_closed_form_matches_matrix_exponential_ode(
             inventory=q, sigma=sigma, gamma=gamma, a_bid=a_val, k_bid=k_val
         )
         idx = q + q_max
-        assert abs(d_b - ode_b[idx]) / abs(ode_b[idx]) < 0.03
-        assert abs(d_a - ode_a[idx]) / abs(ode_a[idx]) < 0.03
+        assert abs(d_b - ode_b[idx]) / abs(ode_b[idx]) < 0.005
+        assert abs(d_a - ode_a[idx]) / abs(ode_a[idx]) < 0.005
     assert c_val * k_val < 0.25
 
 
