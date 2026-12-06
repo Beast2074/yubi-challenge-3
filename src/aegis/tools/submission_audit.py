@@ -75,6 +75,13 @@ def _allowed_submission_numbers(root: Path) -> set[str]:
             if "percent_branches_covered" in cov_totals:
                 br = float(cov_totals["percent_branches_covered"])
                 allowed.update({f"{br:.2f}", f"{br:.2f}%"})
+    dash_summary = root / "dashboard" / "data" / "summary.json"
+    if dash_summary.is_file():
+        cov_meta = orjson.loads(dash_summary.read_bytes()).get("meta", {}).get("coverage", {})
+        for k in ("combined_line_branch_pct", "branch_only_pct"):
+            if k in cov_meta:
+                val = float(cov_meta[k])
+                allowed.update({f"{val:.2f}", f"{val:.2f}%"})
 
     total_fills = sum(int(r["total_fills"]) for r in sub["a5_by_scenario"])
     dd_worst = max(float(r["worst_max_dd_pct"]) for r in sub["a5_by_scenario"])
@@ -90,6 +97,7 @@ def _allowed_submission_numbers(root: Path) -> set[str]:
             allowed.update(
                 {
                     f"{obj:.2f}",
+                    f"{obj:.2f}%",
                     f"{obj:+.2f}",
                     f"{obj:.4f}",
                     f"{obj:.4f}%",

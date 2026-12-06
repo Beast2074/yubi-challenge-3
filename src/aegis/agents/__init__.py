@@ -5,7 +5,6 @@ from aegis.agents.arena_sim import (
     WorldEpisodeResult,
     run_world_episode,
 )
-from aegis.agents.roster import AdversaryMix
 from aegis.agents.base import (
     AgentAction,
     BaseAgent,

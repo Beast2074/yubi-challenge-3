@@ -136,6 +136,11 @@ def test_finalize_full_git_c1_c2_and_tag_workflow(tmp_path: Path) -> None:
         (tmp_path / "artifacts" / "coverage.json").write_bytes(
             (ROOT / "artifacts" / "coverage.json").read_bytes()
         )
+    if (ROOT / "dashboard" / "data" / "summary.json").is_file():
+        (tmp_path / "dashboard" / "data").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "dashboard" / "data" / "summary.json").write_bytes(
+            (ROOT / "dashboard" / "data" / "summary.json").read_bytes()
+        )
 
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "C1"], cwd=tmp_path, check=True, capture_output=True)
@@ -185,6 +190,11 @@ def test_finalize_workflow_without_git_binary(
     if (ROOT / "artifacts" / "coverage.json").is_file():
         (tmp_path / "artifacts" / "coverage.json").write_bytes(
             (ROOT / "artifacts" / "coverage.json").read_bytes()
+        )
+    if (ROOT / "dashboard" / "data" / "summary.json").is_file():
+        (tmp_path / "dashboard" / "data").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "dashboard" / "data" / "summary.json").write_bytes(
+            (ROOT / "dashboard" / "data" / "summary.json").read_bytes()
         )
 
     state = {"dirty": True}

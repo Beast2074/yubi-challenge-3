@@ -145,7 +145,7 @@ def test_git_sha_handles_missing_git_binary(monkeypatch: pytest.MonkeyPatch) -> 
     """_git_sha falls back safely without crashing when git executable is absent in Docker."""
     import subprocess
 
-    from aegis.eval import runner
+    from aegis.eval import runner_audits
 
     monkeypatch.delenv("AEGIS_GIT_SHA", raising=False)
 
@@ -153,8 +153,8 @@ def test_git_sha_handles_missing_git_binary(monkeypatch: pytest.MonkeyPatch) -> 
         raise FileNotFoundError("git")
 
     monkeypatch.setattr(subprocess, "run", _missing)
-    sha = runner._git_sha()
+    sha = runner_audits.git_sha()
     assert isinstance(sha, str) and len(sha) > 0
 
     monkeypatch.setenv("AEGIS_GIT_SHA", "deadbeef1234")
-    assert runner._git_sha() == "deadbeef1234"
+    assert runner_audits.git_sha() == "deadbeef1234"
