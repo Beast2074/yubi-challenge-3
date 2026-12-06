@@ -26,6 +26,8 @@ class LatencyArbConfig(BaseModel):
     jump_threshold_ticks: float = Field(default=1.5, ge=0.0)
     edge_ticks: float = Field(default=1.25, ge=0.0)
     snipe_lots: int = Field(default=8, ge=1)
+    max_inventory: int = Field(default=300, ge=1)
+    dislocation_ticks: float = Field(default=6.0, ge=1.0)
 
 
 class LatencyArbitrageur(BaseAgent):

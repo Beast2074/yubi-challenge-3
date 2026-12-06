@@ -6,12 +6,16 @@ noise:
   max_depth_ticks: 6
   cancel_stale_after_ns: 1500000000
   max_resting_orders: 10
+  max_inventory: 150
+  inv_skew: 0.35
 
 informed:
   lead_ms: 80.0
   edge_ticks: 1.5
   max_lots: 6
   aggressiveness: 1.0
+  max_inventory: 300
+  dislocation_ticks: 6.0
 
 camouflage:
   benign_window_s: 6.0
@@ -19,6 +23,7 @@ camouflage:
   benign_trade_prob: 0.30
   edge_ticks: 1.5
   max_lots: 6
+  max_inventory: 200
 
 momentum_ignition:
   ignition_prob_per_step: 0.25
@@ -26,12 +31,14 @@ momentum_ignition:
   burst_lots: 5
   walk_ticks: 6
   hold_steps: 12
+  max_inventory: 150
 
 quote_stuffer:
   layers: 2
   layer_lots: 15
   hit_lots: 4
   lift_cycles: 2
+  max_inventory: 80
 
 sweeper:
   sweep_prob: 0.50
@@ -39,12 +46,15 @@ sweeper:
   max_lots: 12
   walk_ticks: 6
   edge_ticks: 1.5
+  max_inventory: 200
 
 latency_arb:
   latency_us_median: 35.0
   jump_threshold_ticks: 1.0
   edge_ticks: 1.5
   snipe_lots: 6
+  max_inventory: 300
+  dislocation_ticks: 6.0
 
 probe:
   episode_seconds: 40

@@ -45,11 +45,12 @@ class PolicyConfig:
     vol_halflife_events: int = 200
     collar_ticks: int = 20
     use_toxicity: bool = False
-    theta_pull: float = 0.65
-    theta_resume: float = 0.50
+    theta_pull: float = 0.22
+    theta_resume: float = 0.15
     toxicity_min_dwell_s: float = 2.0
     size_scaling_beta: float = 1.0
     toxicity_theta_ticks: float = 0.5
+    tox_baseline_p: float = 0.12
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,8 +234,9 @@ class AegisPolicy:
         if self.config.use_toxicity and self.toxicity is not None:
             tox_pred: ToxicityPrediction = self.toxicity.predict(feat)
             p_bid, p_ask, tox_tier = tox_pred.p_bid, tox_pred.p_ask, tox_pred.tier
-            excess_b = max(0.0, p_bid - 0.30) / 0.70
-            excess_a = max(0.0, p_ask - 0.30) / 0.70
+            denom = max(0.05, 1.0 - self.config.tox_baseline_p)
+            excess_b = max(0.0, p_bid - self.config.tox_baseline_p) / denom
+            excess_a = max(0.0, p_ask - self.config.tox_baseline_p) / denom
             adv_move = max(
                 self.config.tick_size,
                 2.0

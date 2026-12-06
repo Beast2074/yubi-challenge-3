@@ -134,3 +134,64 @@ def test_zero_fill_registered_agents_replay_state_hash() -> None:
         taker_fee_per_share=cfg.scenario.taker_fee_per_share,
     )
     assert replay.state_hash == res.state_hash
+
+
+@pytest.mark.invariant("INV-01")
+def test_arena_enforces_hard_position_limit_for_all_agents_and_replace() -> None:
+    """Arena rejects submit/replace orders whose worst-case exposure exceeds limit."""
+    cfg, _ = load_config(Path("configs/quick.yaml"))
+    arena = Arena(cfg.scenario, master_seed=11, default_max_position=5)
+    rejects: list[str] = []
+    arena.register_agent(
+        "naive_mm",
+        on_event=lambda ev: (
+            rejects.append(ev.payload.client_order_id) if ev.kind.value == "REJECT" else None
+        ),
+    )
+    arena.register_agent("taker", max_position=4)
+
+    # Resting buy of qty=3 leaves headroom 2; second qty=3 exceeds limit 5 -> REJECT
+    arena.schedule_submit(_ord("b1", "naive_mm", Side.BUY, 100.00, 3, ts_ns=1), apply_latency=False)
+    arena.schedule_submit(_ord("b2", "naive_mm", Side.BUY, 99.99, 3, ts_ns=2), apply_latency=False)
+    # Replace increasing qty from 3 to 6 -> REJECT, preserving original resting order b1
+    arena.schedule_replace(
+        "b1", _ord("b1_big", "naive_mm", Side.BUY, 100.00, 6, ts_ns=3), apply_latency=False
+    )
+    # Taker SELL up to limit 4 accepted, second SELL qty=2 rejected (> 4 short)
+    arena.schedule_submit(_ord("s1", "taker", Side.SELL, 100.00, 3, ts_ns=4), apply_latency=False)
+    arena.schedule_submit(_ord("s2", "taker", Side.SELL, 100.00, 2, ts_ns=5), apply_latency=False)
+    res = arena.run()
+
+    assert rejects == ["b2"]
+    assert abs(res.accounts["naive_mm"].inventory) <= 5
+    assert abs(res.accounts["taker"].inventory) <= 4
+    assert res.accounts["naive_mm"].inventory == 3
+
+
+@pytest.mark.invariant("INV-01")
+def test_a0_a1_and_world_participants_respect_exchange_position_caps() -> None:
+    """Unprotected baselines and adversaries stay within Arena position limits."""
+    from aegis.agents.arena_sim import run_world_episode
+    from aegis.eval.ablation import build_ablation_agent
+
+    cfg, _ = load_config(Path("configs/quick.yaml"))
+    for sc_name in ("calm", "ood_stress"):
+        import yaml
+
+        from aegis.core.config import ScenarioConfig
+
+        sc = ScenarioConfig.model_validate(
+            yaml.safe_load(
+                (Path("configs/scenarios") / f"{sc_name}.yaml").read_text(encoding="utf-8")
+            )
+        )
+        for variant in ("A0", "A1"):
+            ep_cfg = cfg.model_copy(update={"master_seed": 1000, "scenario": sc})
+            ag = build_ablation_agent(variant, ep_cfg, seed=1000)
+            res = run_world_episode(sc, master_seed=1000, subject_agent=ag, episode_seconds=30)
+            assert res.max_abs_inventory <= cfg.risk.q_max
+            assert abs(res.final_inventory) <= cfg.risk.q_max
+            assert 80.0 <= res.final_mid <= 120.0
+            assert abs(res.accounts["noise"].inventory) <= 150
+            if "stuffer" in res.accounts:
+                assert abs(res.accounts["stuffer"].inventory) <= 80

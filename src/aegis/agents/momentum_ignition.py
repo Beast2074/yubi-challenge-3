@@ -27,6 +27,7 @@ class MomentumIgnitionConfig(BaseModel):
     burst_lots: int = Field(default=5, ge=1)
     walk_ticks: int = Field(default=6, ge=1)
     hold_steps: int = Field(default=12, ge=0)
+    max_inventory: int = Field(default=150, ge=1)
 
 
 class MomentumIgnition(BaseAgent):
