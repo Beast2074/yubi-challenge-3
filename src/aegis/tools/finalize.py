@@ -29,20 +29,19 @@ def populate_submission_fields(
     commit_sha: str,
     ai_summary: str,
 ) -> str:
-    """Replace candidate `<FILL>` placeholders cleanly and validate `<= 800` word budget."""
-    updated = submission_text.replace("Candidate Name: <FILL>", f"Candidate Name: {name.strip()}")
-    updated = updated.replace(
-        "Institution & Roll Identifier: <FILL>",
-        f"Institution & Roll Identifier: {college.strip()} ({roll.strip()})",
+    """Replace candidate header fields & `<FILL>` placeholders cleanly; check `<= 800` words."""
+    replacements = (
+        (r"^Candidate Name:.*$", f"Candidate Name: {name.strip()}"),
+        (
+            r"^Institution & Roll Identifier:.*$",
+            f"Institution & Roll Identifier: {college.strip()} ({roll.strip()})",
+        ),
+        (r"^GitHub Repository Link:.*$", f"GitHub Repository Link: {repo_url.strip()}"),
+        (r"^Target Commit Hash:.*$", f"Target Commit Hash: `{commit_sha.strip()}`"),
     )
-    updated = updated.replace(
-        "GitHub Repository Link: <FILL>",
-        f"GitHub Repository Link: {repo_url.strip()}",
-    )
-    updated = updated.replace(
-        "Target Commit Hash: <FILL>",
-        f"Target Commit Hash: `{commit_sha.strip()}`",
-    )
+    updated = submission_text
+    for pattern, repl in replacements:
+        updated = re.sub(pattern, repl, updated, count=1, flags=re.MULTILINE)
     updated = re.sub(
         r"<FILL>.*?</FILL>",
         ai_summary.strip(),
