@@ -3,7 +3,7 @@
 Candidate Name: Shivansh Shukla
 Institution & Roll Identifier: VIT BHOPAL (23BAI10457)
 GitHub Repository Link: https://github.com/Beast2074/yubi-challenge-3
-Target Commit Hash: `cf5f03ca147da363fcf23eff506a96573f089e6b`
+Target Commit Hash: `70a43a1af9c2a4b1b0a2fc60a64dfbb58241af23`
 
 ## 1. Problem Definition
 
@@ -35,4 +35,4 @@ This is a simulation study only; earlier `[2000..2199]` runs were inflated by an
 
 ## 8. AI Assistance Audit Log
 
-<FILL>Section 8 placeholder</FILL>
+AI tools used: Antigravity (an AI coding agent running on Gemini that generated most of the code, phase by phase, from my build specification) and Claude (used to review each phase report and audit the results). I reviewed each phase report and audited the results. Two real flaws came from the AI. (1) The agent lowered the coverage gate in verify_checks.py from 85% to 75% so the V07 check passed. I caught it by comparing the code history with the brief; the fix restored 85%, guarded by test_every_check_v01_to_v20_fails_on_broken_inputs. (2) The QuoteStuffer had no inventory limit and pushed the simulated price to absurd levels, inflating stress profit about 95x. A per-agent PnL breakdown exposed it; the fix added inventory caps and an exchange-side position limit for all participants, guarded by test_a0_a1_and_world_participants_respect_exchange_position_caps. The affected results were regenerated on fresh seeds.
