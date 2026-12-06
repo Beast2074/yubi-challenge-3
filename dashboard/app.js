@@ -284,7 +284,7 @@
       document.getElementById("env-badge").textContent =
         `Docker Linux | Python ${env.python} | Numba ${env.numba}`;
       document.getElementById("footer-provenance").textContent =
-        `Provenance: artifacts/full/submission_numbers.json | weights sha256=${data.meta.toxicity_weights_sha256.slice(0, 12)}... | git=${env.git_sha.slice(0, 10)}`;
+        `Provenance: artifacts/full/submission_numbers.json | weights sha256=${data.meta.toxicity_weights_sha256.slice(0, 12)}... | eval_git=${env.git_sha.slice(0, 7)} (frozen sim)`;
 
       renderKpis(data);
       const metricSelect = document.getElementById("scen-metric");

@@ -2,7 +2,7 @@
 
 Candidate Name: Shivansh Shukla
 Institution & Roll Identifier: VIT BHOPAL, 23BAI10457
-GitHub Repository Link: <FILL>
+GitHub Repository Link: https://github.com/Beast2074/yubi-challenge-3
 Target Commit Hash: <FILL>
 
 ## 1. Problem Definition
@@ -31,7 +31,7 @@ Evaluated once after code freeze in Linux Docker on untouched holdout seeds `[30
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
-This is a simulation study only; earlier dev iterations reused `[2000..2199]` prior to freezing the untouched `[3000..3199]` holdout (after that first `[3000..3199]` pass, only a duplicate barrel import, audit tooling/tests, and header handling changed with zero re-tuning before this clean re-run). `A5` earns less mean PnL (`237.59`) than `A3` (`301.73`) / `A4` (`301.40`) because safety/PI throttling sacrifices passive fills for lower tail risk (`0.1045%` vs `0.1065%`). The bandit (`A4` vs `A3`: `301.40` vs `301.73`) gives mixed/minimal gains, and OOD toxicity generalization remains weak (`AUC=0.6672`, `ECE=0.0132`). Live exchange CLI is out of scope (`V18=N/A`). The exchange gateway interface is clean so a live gateway could be added later.
+This is a simulation study only; earlier `[2000..2199]` runs were inflated by an unbounded `QuoteStuffer` opposite-touch bug caught via PnL decomposition and fixed before freezing `[3000..3199]` (after an initial `[3000..3199]` run, only a duplicate barrel import, audit tooling/tests, and header handling changed with zero re-tuning). Measured paired ablations show `A5` earns less mean PnL (`237.59`) than `A1` (`332.75`), `A2` (`311.57`), `A3` (`301.73`), and `A4` (`301.40`), and loses to `A0` in `ood_stress` (`A5-A0=-506.47`, Holm `p=1.39e-05`) once `Arena` enforces `Q_max`; any `0.05`-tick explanation is an untested hypothesis. Both the toxicity model (`A3` vs `A2`) and bandit (`A4` vs `A3`) showed no measurable mean PnL gain in this simulator, and OOD toxicity generalization remains weak (`AUC=0.6672`, `ECE=0.0132`). Live exchange CLI is out of scope (`V18=N/A`). The exchange gateway interface is clean so a live gateway could be added later.
 
 ## 8. AI Assistance Audit Log
 

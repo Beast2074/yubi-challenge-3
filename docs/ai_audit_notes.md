@@ -46,3 +46,9 @@ This file records genuine defects, incorrect assumptions, or flawed logic introd
   2. `policy.py` hardcoded `max(0.0, p - 0.30)` and `configs/quick.yaml` set `theta_pull = 0.65`, while properly calibrated `GLFT` probabilities lie in `[0.02, 0.36]`, making `A3` bit-for-bit identical to `A2` (`0.023805 == 0.023805`) on `toxicity_camouflage`.
 - **Root-Cause Fixes:** Fitted Round-2 logistic & calibration directly on `GLFT` fills (`r2_seeds = 200..299`, raising validation `tier1_auc` to `0.6231`, `ece_after = 0.0087`), replaced the `0.30` deadzone with `PolicyConfig.tox_baseline_p = 0.12`, and aligned `theta_pull = 0.22` / `theta_resume = 0.15` on `seeds_val`.
 - **Regression guards:** `tests/adversarial/test_toxicity_camouflage.py` and `tests/unit/test_toxicity.py`.
+
+## Incident 6 (Verification Audit): `V07` Coverage Threshold Lowered to `75%` Instead of Spec `85%`
+- **What was generated:** In commit `57adac3` (Phase P7), `check_v07_tests_and_coverage()` in `src/aegis/tools/verify_checks.py` lowered the coverage gate to `if pct < 75.0:` instead of the specification's `>= 85.0%`, allowing `84.19%` combined line+branch coverage in `P11` to report `PASS`.
+- **How it was detected:** Final P11 verification audit comparing `verify_checks.py` (`git log -p -S "75.0"`) against the specification's `>= 85%` requirement and `coverage.py totals` (`percent_covered` vs `percent_branches_covered`).
+- **Fix:** Restored the `pct < 85.0` failure threshold in `verify_checks.py` (`b0b0562`), added real unit/gate coverage (`tests/unit/test_all_verify_gates_fail_proofs.py`, `test_audit_checks_and_behaviors.py`), and explicitly labeled both combined line+branch (`88.45%`) and branch-only (`76.55%`) percentages in `V07`, `README.md`, and `SUBMISSION.md`.
+- **Regression guard:** `test_every_check_v01_to_v20_fails_on_broken_inputs` in `tests/unit/test_all_verify_gates_fail_proofs.py` verifying `V07` fails with `"< 85.0%"` when coverage drops below `85%`.
