@@ -27,6 +27,7 @@ class QuoteStufferConfig(BaseModel):
     layer_lots: int = Field(default=20, ge=1)
     hit_lots: int = Field(default=4, ge=1)
     lift_cycles: int = Field(default=2, ge=1)
+    max_inventory: int = Field(default=80, ge=1)
 
 
 class QuoteStuffer(BaseAgent):
@@ -56,48 +57,102 @@ class QuoteStuffer(BaseAgent):
         ]
 
         if self._cycle_step == 0:
-            self._spoof_side = Side.BUY if float(self.rng.uniform()) < 0.5 else Side.SELL
+            cap = self.config.max_inventory
+            if view.inventory > cap // 2:
+                self._spoof_side = Side.SELL
+            elif view.inventory < -(cap // 2):
+                self._spoof_side = Side.BUY
+            else:
+                self._spoof_side = Side.BUY if float(self.rng.uniform()) < 0.5 else Side.SELL
 
         if self._cycle_step < self.config.lift_cycles:
             self._cycle_step += 1
             ref_mid = view.mid_price if view.mid_price is not None else view.last_mid_price
+            cap = self.config.max_inventory
+            spoof_total = self.config.layers * self.config.layer_lots * view.lot_size
+            if self._spoof_side == Side.BUY and view.inventory + spoof_total > cap:
+                return actions
+            if self._spoof_side == Side.SELL and view.inventory - spoof_total < -cap:
+                return actions
+
             if self._cycle_step == 1:
-                if self._spoof_side == Side.BUY and view.best_ask is not None:
+                if (
+                    self._spoof_side == Side.BUY
+                    and view.best_ask is not None
+                    and view.inventory <= cap // 2
+                ):
                     l1_ask = view.snapshot.asks[0].qty if view.snapshot.asks else view.lot_size
-                    actions.append(
-                        SubmitAction(
-                            self.make_order(
-                                side=Side.BUY,
-                                price=snap_ask(view.best_ask, view.tick_size),
-                                qty=l1_ask,
-                                order_type=OrderType.IOC,
-                                ts_sim_ns=ts_ns,
+                    nudge_q = min(
+                        l1_ask, self.config.layer_lots * view.lot_size, cap - view.inventory
+                    )
+                    if nudge_q >= view.lot_size:
+                        actions.append(
+                            SubmitAction(
+                                self.make_order(
+                                    side=Side.BUY,
+                                    price=snap_ask(view.best_ask, view.tick_size),
+                                    qty=nudge_q,
+                                    order_type=OrderType.IOC,
+                                    ts_sim_ns=ts_ns,
+                                )
                             )
                         )
-                    )
-                elif self._spoof_side == Side.SELL and view.best_bid is not None:
+                elif (
+                    self._spoof_side == Side.SELL
+                    and view.best_bid is not None
+                    and view.inventory >= -(cap // 2)
+                ):
                     l1_bid = view.snapshot.bids[0].qty if view.snapshot.bids else view.lot_size
-                    actions.append(
-                        SubmitAction(
-                            self.make_order(
-                                side=Side.SELL,
-                                price=snap_bid(view.best_bid, view.tick_size),
-                                qty=l1_bid,
-                                order_type=OrderType.IOC,
-                                ts_sim_ns=ts_ns,
+                    nudge_q = min(
+                        l1_bid, self.config.layer_lots * view.lot_size, cap + view.inventory
+                    )
+                    if nudge_q >= view.lot_size:
+                        actions.append(
+                            SubmitAction(
+                                self.make_order(
+                                    side=Side.SELL,
+                                    price=snap_bid(view.best_bid, view.tick_size),
+                                    qty=nudge_q,
+                                    order_type=OrderType.IOC,
+                                    ts_sim_ns=ts_ns,
+                                )
                             )
                         )
-                    )
 
             for lvl in range(self.config.layers):
                 if self._spoof_side == Side.BUY:
-                    top = view.best_ask if view.best_ask is not None else ref_mid + view.tick_size
+                    ref_b = (
+                        view.best_bid
+                        if view.best_bid is not None
+                        else snap_bid(max(view.tick_size, ref_mid - view.tick_size), view.tick_size)
+                    )
+                    top = (
+                        min(
+                            ref_b + view.tick_size,
+                            snap_bid(
+                                max(view.tick_size, view.best_ask - view.tick_size), view.tick_size
+                            ),
+                        )
+                        if view.best_ask is not None
+                        else ref_b
+                    )
                     price = snap_bid(
-                        max(view.tick_size, top - lvl * view.tick_size),
-                        view.tick_size,
+                        max(view.tick_size, top - lvl * view.tick_size), view.tick_size
                     )
                 else:
-                    top = view.best_bid if view.best_bid is not None else ref_mid - view.tick_size
+                    ref_a = (
+                        view.best_ask
+                        if view.best_ask is not None
+                        else snap_ask(ref_mid + view.tick_size, view.tick_size)
+                    )
+                    top = (
+                        max(
+                            ref_a - view.tick_size,
+                            snap_ask(view.best_bid + view.tick_size, view.tick_size),
+                        )
+                        if view.best_bid is not None
+                        else ref_a
+                    )
                     price = snap_ask(top + lvl * view.tick_size, view.tick_size)
                 actions.append(
                     SubmitAction(

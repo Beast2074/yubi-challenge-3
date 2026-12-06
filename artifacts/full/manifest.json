@@ -1,9 +1,9 @@
 {
-  "code_config_sha256": "5a9be8142d3768b33ce83f029eea3aff5c90de40e95af9cf6649628bffbe6f91",
+  "code_config_sha256": "f784b5e56dffd191e60edae98bd4592199b3477f32ccf659b813f770bced43cb",
   "env": {
     "aegis_version": "0.1.0",
     "cpu_count": 24,
-    "git_sha": "a5e5dc52357081562e11070bfc4038004f15dfe0",
+    "git_sha": "609394faee95533e58ac93e99d1b5d6c17f48b3b",
     "in_docker": true,
     "machine": "x86_64",
     "numba": "0.68.1",
@@ -12,7 +12,7 @@
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
     "pydantic": "2.14.4",
     "python": "3.12.6",
-    "timestamp_utc": "2026-12-05T19:51:44.326052+00:00",
+    "timestamp_utc": "2026-12-06T06:20:25.666405+00:00",
     "yaml": "6.0.4"
   },
   "episode_seconds": 1800,
@@ -31,10 +31,10 @@
     "toxicity_camouflage"
   ],
   "seed_range": [
-    2000,
-    2199
+    3000,
+    3199
   ],
   "total_a5_episodes": 1600,
   "total_ablation_episodes": 1440,
-  "toxicity_weights_sha256": "e670dc81b438edf2380a31946a9e0c26d9bd3e3762bc376a6ce4373526a54a68"
+  "toxicity_weights_sha256": "f81c111c48f65f63332cd3958131428a1ded0240a2742af528d3875b6920843b"
 }

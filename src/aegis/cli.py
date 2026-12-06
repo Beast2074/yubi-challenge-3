@@ -161,7 +161,13 @@ def _run_quick_batch(
     seeds = [cfg.eval.seeds_test.start + i for i in range(n_seeds)]
     cfg_d = cfg.model_dump(mode="python")
     tasks = [(cfg_d, sc.model_dump(mode="python"), s, ep_s) for sc in scenarios for s in seeds]
-    workers = max(1, min(4, os.cpu_count() or 2))
+    cpu_quota = os.cpu_count() or 2
+    cgroup_max = Path("/sys/fs/cgroup/cpu.max")
+    if cgroup_max.is_file():
+        parts = cgroup_max.read_text(encoding="utf-8").strip().split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[1]) > 0:
+            cpu_quota = max(1, round(int(parts[0]) / int(parts[1])))
+    workers = max(1, min(4, cpu_quota, len(tasks)))
     if workers <= 1:
         episodes = [_run_quick_episode_worker(t) for t in tasks]
     else:

@@ -27,3 +27,22 @@ This file records genuine defects, incorrect assumptions, or flawed logic introd
   2. Enforced `s_hat = max(self.tick_size, raw_micro + alpha)` in `src/aegis/strategy/fairvalue.py`.
   3. Gated `enforce_uptime_floor()` on actual fill starvation (`last_fill_rate_per_min < lo_rate or rolling_uptime < 0.35`) in `src/aegis/strategy/bandit.py`.
 - **Regression guards:** `test_fairvalue_clamps_s_hat_strictly_above_zero_at_one_tick_floor` (`tests/unit/test_strategy_parity.py`), `test_risk_oms_invariants.py`, and `tests/unit/test_adaptation.py`.
+
+
+## Incident 4 (PnL Reality Audit): `QuoteStuffer` Opposite-Touch Ratchet, Unanchored `NoiseTrader`, and Missing Arena Position Limits
+- **What was observed:** Diagnostic decomposition on `200 x 8 x 1800s` runs (`fallback` tag `b0b0562`) confirmed exact zero-sum cash/inventory conservation (`sum(pnl) + fees == 0` to `<= 1e-8`), yet revealed extreme artificial price detachment:
+  - In `ood_stress` (`V_T = 96.81`), `QuoteStuffer` had no position cap (`inv` reached `+85,110` / `-88,151`) and placed `POST_ONLY` bids at `view.best_ask` right after an IOC sweeping `L1`, ratcheting `mid` to `$477.68` (`A5`) / `$673.48` (`A3`) or `$0.075` (`A0`, causing raw `microprice + alpha <= 0` in P7).
+  - Even in `calm` (`seed=2015`, no `QuoteStuffer`), unbounded `NoiseTrader` (`+7,570` shares) anchored solely to `last_mid_price` while `A3` pulled quotes (`21%` uptime), drifting `mid` to `$267.39` (`pnl@mid = $8,371.61` vs `pnl@V_0 = $2.36`) and inflating `A3` mean PnL `15x` over `A2`.
+  - Without exchange-side position caps in `Arena`, latency between `CancelAction` and resting fills pushed `A0` (`45/240` pairs) and `A1` (`20/240` pairs) to `max|q| = 51..52`.
+- **Root-Cause Fixes:**
+  1. Anchored `QuoteStuffer` spoof layers strictly on the same-side touch (never resting at the opposite touch) and added YAML-validated `max_inventory` (`80`) unwinding.
+  2. Added YAML-validated `max_inventory` (`150`) and zero-oracle `inv_skew` (`0.35`) to `NoiseTrader`, plus a passive dislocation backstop (`+/-6` ticks from `V_{t+L}`) and `max_inventory` caps (`300`) to `InformedTrader` / `LatencyArbitrageur`.
+  3. Enforced worst-case exchange position limits (`inventory + open_qty <= limit`) in `Arena._handle_submit` and `_handle_replace` (`O(1)` `OrderBook.open_qty`) for every participant.
+- **Regression guards:** `test_arena_enforces_hard_position_limit_for_all_agents_and_replace` and `test_a0_a1_and_world_participants_respect_exchange_position_caps` in `tests/unit/test_exchange.py`.
+
+## Incident 5 (Toxicity Training Audit): Round-1 Probe Covariate Shift & Deadzoned Glosten-Milgrom Baseline
+- **What was observed:** Retraining `configs/agents/toxicity_weights.json` on the fixed simulator exposed two defects in `src/aegis/toxicity/trainer.py` and `src/aegis/strategy/policy.py`:
+  1. `trainer.py` pooled `10,783` tight `1`-tick `SymmetricMM` Round-1 fills (`44.6%` positive rate) with only `2,553` wide `GLFT` Round-2 fills (`8.7%-11.9%` positive rate), dropping out-of-sample `GLFT` linear AUC to `0.483`.
+  2. `policy.py` hardcoded `max(0.0, p - 0.30)` and `configs/quick.yaml` set `theta_pull = 0.65`, while properly calibrated `GLFT` probabilities lie in `[0.02, 0.36]`, making `A3` bit-for-bit identical to `A2` (`0.023805 == 0.023805`) on `toxicity_camouflage`.
+- **Root-Cause Fixes:** Fitted Round-2 logistic & calibration directly on `GLFT` fills (`r2_seeds = 200..299`, raising validation `tier1_auc` to `0.6231`, `ece_after = 0.0087`), replaced the `0.30` deadzone with `PolicyConfig.tox_baseline_p = 0.12`, and aligned `theta_pull = 0.22` / `theta_resume = 0.15` on `seeds_val`.
+- **Regression guards:** `tests/adversarial/test_toxicity_camouflage.py` and `tests/unit/test_toxicity.py`.

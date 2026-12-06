@@ -27,6 +27,7 @@ class SweeperConfig(BaseModel):
     max_lots: int = Field(default=16, ge=1)
     walk_ticks: int = Field(default=6, ge=1)
     edge_ticks: float = Field(default=1.5, ge=0.0)
+    max_inventory: int = Field(default=200, ge=1)
 
 
 class Sweeper(BaseAgent):

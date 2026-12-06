@@ -21,7 +21,7 @@ import numpy as np
 from aegis.core.clock import SimClock
 from aegis.core.config import ScenarioConfig
 from aegis.core.rng import RngStreams
-from aegis.core.types import EventKind, Fill, MarketEvent, Order
+from aegis.core.types import EventKind, Fill, MarketEvent, Order, Side
 from aegis.exchange.book import OrderBook
 from aegis.exchange.journal import (
     EventJournal,
@@ -30,6 +30,7 @@ from aegis.exchange.journal import (
     assert_conservation,
     compute_exchange_state_hash,
 )
+from aegis.exchange.models import reject_match, reject_replace
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +112,7 @@ class Arena:
         master_seed: int,
         journal_path: Path | None = None,
         check_conservation: bool = True,
+        default_max_position: int | None = None,
     ) -> None:
         self.scenario = scenario
         self.clock = SimClock(start_ns=0)
@@ -125,6 +127,7 @@ class Arena:
         self.accounts: dict[str, ExchangeAccount] = {}
         self.fees_collected: float = 0.0
         self.check_conservation = check_conservation
+        self._default_max_position = default_max_position
 
         self._queue: list[_QueuedEvent] = []
         self._tie_seq: int = 0
@@ -134,6 +137,7 @@ class Arena:
         self._agent_latencies: dict[str, LatencyModel] = {}
         self._agent_rngs: dict[str, np.random.Generator] = {}
         self._listeners: dict[str, Callable[[MarketEvent], None]] = {}
+        self._max_positions: dict[str, int | None] = {}
         self._trade_listener: Callable[[Fill], None] | None = None
 
     def set_trade_listener(self, on_trade: Callable[[Fill], None] | None) -> None:
@@ -146,6 +150,7 @@ class Arena:
         *,
         latency: LatencyModel | None = None,
         on_event: Callable[[MarketEvent], None] | None = None,
+        max_position: int | None = None,
     ) -> None:
         """Register an agent ledger, independent latency RNG stream, and optional callback."""
         if agent_id not in self.accounts:
@@ -161,6 +166,18 @@ class Arena:
             self._agent_rngs[agent_id] = self.rng_streams.spawn(f"latency:{agent_id}")
         if on_event is not None:
             self._listeners[agent_id] = on_event
+        if max_position is not None:
+            self._max_positions[agent_id] = int(max_position)
+
+    def _exceeds_position_limit(self, order: Order, *, exclude_qty: int = 0) -> bool:
+        limit = self._max_positions.get(order.agent_id, self._default_max_position)
+        if limit is None:
+            return False
+        inv = self.accounts.get(order.agent_id, ExchangeAccount()).inventory
+        open_q = max(0, self.book.open_qty(order.agent_id, order.side) - exclude_qty)
+        if order.side == Side.BUY:
+            return inv + open_q + order.qty > limit
+        return inv - open_q - order.qty < -limit
 
     def _latency_ns(self, agent_id: str) -> int:
         model = self._agent_latencies.get(agent_id)
@@ -244,7 +261,11 @@ class Arena:
             order_type=cmd.order.order_type,
             ts_sim_ns=ts_ns,
         )
-        res = self.book.submit(arrived_order)
+        res = (
+            reject_match("position_limit_exceeded")
+            if self._exceeds_position_limit(arrived_order)
+            else self.book.submit(arrived_order)
+        )
         self.fees_collected = apply_fills_to_accounts(res.fills, self.accounts, self.fees_collected)
         self._total_fills += len(res.fills)
         if self.check_conservation:
@@ -303,7 +324,17 @@ class Arena:
             order_type=cmd.new_order.order_type,
             ts_sim_ns=ts_ns,
         )
-        rep = self.book.replace(cmd.old_order_id, arrived_new)
+        old_resting = self.book._orders.get(cmd.old_order_id)
+        excl = (
+            old_resting.remaining_qty
+            if (old_resting is not None and old_resting.side == arrived_new.side)
+            else 0
+        )
+        rep = (
+            reject_replace(cmd.old_order_id, arrived_new.client_order_id, "position_limit_exceeded")
+            if self._exceeds_position_limit(arrived_new, exclude_qty=excl)
+            else self.book.replace(cmd.old_order_id, arrived_new)
+        )
         fills = rep.match_result.fills if rep.match_result is not None else ()
         self.fees_collected = apply_fills_to_accounts(fills, self.accounts, self.fees_collected)
         self._total_fills += len(fills)

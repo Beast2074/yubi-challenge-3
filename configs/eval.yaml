@@ -1,7 +1,7 @@
 # Train / validation / test seed splits (must remain strictly disjoint)
 seeds_train: [0, 999]
 seeds_val: [1000, 1199]
-seeds_test: [2000, 2199]
+seeds_test: [3000, 3199]
 
 bootstrap_resamples: 10000
 quick_seeds: 10

@@ -134,9 +134,9 @@ def train_and_calibrate(
         scenarios.extend(extra_scenarios)
 
     # Strictly disjoint slices all within seeds_train [0, 999]:
-    # [0..49] Round-1 probe | [200..249] Round-2 A3 | [400..449] Train-split cal
+    # [0..49] Round-1 probe -> prior -> [200..299] Round-2 GLFT policy fills -> [400..449] cal
     r1_seeds = list(range(0, 50))
-    r2_seeds = list(range(200, 250))
+    r2_seeds = list(range(200, 300))
     cal_seeds = list(range(400, 450))
 
     x_r1, y_r1 = _collect_dataset(
@@ -177,21 +177,17 @@ def train_and_calibrate(
         prior_weights=r1_weights,
     )
 
-    x_comb = np.vstack([x_r1, x_r2])
-    y_comb = np.concatenate([y_r1, y_r2])
-    scaler = StandardScaler().fit(x_comb)
-    x_comb_s = scaler.transform(x_comb)
+    scaler = StandardScaler().fit(x_r2)
+    x_comb_s = scaler.transform(x_r2)
     x_cal_s = scaler.transform(x_cal)
 
-    clf_t1 = LogisticRegression(C=0.4, max_iter=1000, random_state=42).fit(x_comb_s, y_comb)
+    clf_t1 = LogisticRegression(C=0.1, max_iter=1000, random_state=42).fit(x_comb_s, y_r2)
     clf_t2 = HistGradientBoostingClassifier(
         max_depth=4, max_iter=120, learning_rate=0.06, random_state=42
-    ).fit(x_comb_s, y_comb)
+    ).fit(x_comb_s, y_r2)
 
     # VPIN-only benchmark (index 17)
-    clf_vpin = LogisticRegression(C=1.0, max_iter=500, random_state=42).fit(
-        x_comb_s[:, [17]], y_comb
-    )
+    clf_vpin = LogisticRegression(C=1.0, max_iter=500, random_state=42).fit(x_comb_s[:, [17]], y_r2)
 
     p_t1_cal = clf_t1.predict_proba(x_cal_s)[:, 1]
     p_t2_cal = clf_t2.predict_proba(x_cal_s)[:, 1]

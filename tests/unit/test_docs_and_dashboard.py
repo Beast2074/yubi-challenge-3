@@ -32,6 +32,15 @@ def _copy_report_inputs(dst_root: Path) -> None:
         "configs/risk.yaml",
     ):
         (dst_root / rel).write_bytes((ROOT / rel).read_bytes())
+    if (ROOT / "artifacts" / "coverage.json").is_file():
+        (dst_root / "artifacts" / "coverage.json").write_bytes(
+            (ROOT / "artifacts" / "coverage.json").read_bytes()
+        )
+    if (ROOT / "dashboard" / "data" / "summary.json").is_file():
+        (dst_root / "dashboard" / "data").mkdir(parents=True, exist_ok=True)
+        (dst_root / "dashboard" / "data" / "summary.json").write_bytes(
+            (ROOT / "dashboard" / "data" / "summary.json").read_bytes()
+        )
 
 
 def test_generated_reports_and_dashboard_provenance() -> None:

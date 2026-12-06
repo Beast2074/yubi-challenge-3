@@ -17,17 +17,14 @@ from aegis.agents.base import (
     ReplaceAction,
     SubmitAction,
 )
-from aegis.agents.baselines import FixedASMM, PennyJumper
-from aegis.agents.config import load_adversaries_config, load_baselines_config
-from aegis.agents.informed import InformedTrader, ToxicityCamouflage
-from aegis.agents.latency_arb import LatencyArbitrageur
-from aegis.agents.momentum_ignition import MomentumIgnition
-from aegis.agents.noise import NoiseTrader
-from aegis.agents.quote_stuffer import QuoteStuffer
-from aegis.agents.sweeper import Sweeper
+from aegis.agents.roster import (
+    AdversaryMix,
+    compute_episode_perf_stats,
+    register_world_agents,
+)
 from aegis.core.config import ScenarioConfig
 from aegis.core.rng import RngStreams
-from aegis.core.types import EventKind, Fill, MarketEvent, Order, OrderType, Side
+from aegis.core.types import Fill, Order, OrderType, Side
 from aegis.exchange.engine import Arena, LatencyModel
 from aegis.exchange.journal import ExchangeAccount
 from aegis.world.flow import HawkesProcess, generate_poisson_arrivals_ns
@@ -35,6 +32,7 @@ from aegis.world.fundamental import FundamentalPath, simulate_fundamental
 
 NS_PER_SECOND = 1_000_000_000
 NS_PER_MS = 1_000_000
+_register_world_agents = register_world_agents
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,25 +66,16 @@ class WorldEpisodeResult:
     max_abs_inventory: int = 0
     mtm_sharpe: float = 0.0
     cancels_sent: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class AdversaryMix:
-    """Overrides selecting which adversarial/rival classes are active in an episode."""
-
-    enable_informed: bool = True
-    enable_momentum_ignition: bool = True
-    enable_quote_stuffer: bool = True
-    enable_sweeper: bool = True
-    enable_latency_arb: bool = True
-    enable_camouflage: bool = True
-    enable_rivals: bool = True
+    mtm_sortino: float = 0.0
+    step_cvar_5: float = 0.0
+    fill_rate_per_min: float = 0.0
+    quote_uptime_pct: float = 100.0
 
 
 def _seed_initial_book(arena: Arena, scenario: ScenarioConfig) -> None:
     """Seed temporary passive liquidity at t=0 and cancel unexecuted seed orders at t=500ms."""
-    arena.register_agent("seed_liq_b", latency=LatencyModel(1.0, 0.0))
-    arena.register_agent("seed_liq_a", latency=LatencyModel(1.0, 0.0))
+    arena.register_agent("seed_liq_b", latency=LatencyModel(1.0, 0.0), max_position=100)
+    arena.register_agent("seed_liq_a", latency=LatencyModel(1.0, 0.0), max_position=100)
     tick = scenario.tick_size
     p0 = scenario.initial_price
     seed_ids: list[tuple[str, str]] = []
@@ -159,96 +148,6 @@ def _build_flow_times(
     return generate_poisson_arrivals_ns(scenario.noise_arrival_rate, horizon_ns, rng)
 
 
-def _register_world_agents(
-    arena: Arena,
-    scenario: ScenarioConfig,
-    streams: RngStreams,
-    mix: AdversaryMix,
-    subject_agent: BaseAgent,
-    subject_fills: list[Fill],
-) -> dict[str, tuple[BaseAgent, bool]]:
-    """Instantiate and register subject, noise, enabled adversaries, and rival MMs."""
-    adv_cfg = load_adversaries_config()
-    base_cfg = load_baselines_config()
-
-    def _on_subject_event(ev: MarketEvent) -> None:
-        if isinstance(ev.payload, Fill):
-            subject_fills.append(ev.payload)
-            subject_agent.on_fill(ev.payload)
-        elif ev.kind == EventKind.REJECT and isinstance(ev.payload, Order):
-            subject_agent.on_reject(ev.payload)
-
-    arena.register_agent(
-        subject_agent.agent_id,
-        latency=LatencyModel(scenario.our_latency_us_median, scenario.our_latency_sigma),
-        on_event=_on_subject_event,
-    )
-    arena.set_trade_listener(subject_agent.on_trade)
-    agents: dict[str, tuple[BaseAgent, bool]] = {subject_agent.agent_id: (subject_agent, False)}
-    arena.register_agent("noise", latency=LatencyModel(250.0, 0.35))
-    agents["noise"] = (
-        NoiseTrader("noise", streams.spawn("agent:noise"), adv_cfg.noise),
-        False,
-    )
-
-    if mix.enable_informed and scenario.informed_share > 0.0:
-        inf_cfg = adv_cfg.informed.model_copy(update={"lead_ms": scenario.informed_lead_ms})
-        inf = InformedTrader("informed", streams.spawn("agent:informed"), inf_cfg)
-        arena.register_agent("informed", latency=LatencyModel(120.0, 0.25))
-        agents["informed"] = (inf, True)
-
-    if mix.enable_camouflage and scenario.camouflage_enabled:
-        camo = ToxicityCamouflage(
-            "camouflage", streams.spawn("agent:camouflage"), adv_cfg.camouflage
-        )
-        arena.register_agent("camouflage", latency=LatencyModel(150.0, 0.25))
-        agents["camouflage"] = (camo, True)
-
-    if mix.enable_momentum_ignition and scenario.momentum_ignition_rate > 0.0:
-        mom_cfg = adv_cfg.momentum_ignition.model_copy(
-            update={"ignition_prob_per_step": min(1.0, scenario.momentum_ignition_rate)}
-        )
-        mom = MomentumIgnition("mom_ign", streams.spawn("agent:mom_ign"), mom_cfg)
-        arena.register_agent("mom_ign", latency=LatencyModel(150.0, 0.25))
-        agents["mom_ign"] = (mom, False)
-
-    if mix.enable_quote_stuffer and scenario.quote_stuffer_rate > 0.0:
-        stuffer = QuoteStuffer("stuffer", streams.spawn("agent:stuffer"), adv_cfg.quote_stuffer)
-        arena.register_agent("stuffer", latency=LatencyModel(80.0, 0.2))
-        agents["stuffer"] = (stuffer, False)
-
-    if mix.enable_sweeper and scenario.sweeper_rate > 0.0:
-        swp_cfg = adv_cfg.sweeper.model_copy(update={"sweep_prob": min(1.0, scenario.sweeper_rate)})
-        sweeper = Sweeper("sweeper", streams.spawn("agent:sweeper"), swp_cfg)
-        arena.register_agent("sweeper", latency=LatencyModel(150.0, 0.2))
-        agents["sweeper"] = (sweeper, True)
-
-    if mix.enable_latency_arb and scenario.latency_arb_enabled:
-        lat_arb = LatencyArbitrageur("lat_arb", streams.spawn("agent:lat_arb"), adv_cfg.latency_arb)
-        arena.register_agent(
-            "lat_arb", latency=LatencyModel(lat_arb.config.latency_us_median, 0.15)
-        )
-        agents["lat_arb"] = (lat_arb, True)
-
-    if mix.enable_rivals and scenario.rival_mm_count > 0:
-        lo, hi = scenario.rival_latency_us_median_range
-        rival_lat = 0.5 * (lo + hi)
-        if scenario.rival_mm_count >= 1:
-            arena.register_agent("rival_as", latency=LatencyModel(rival_lat, 0.3))
-            agents["rival_as"] = (
-                FixedASMM("rival_as", streams.spawn("agent:rival_as"), base_cfg.fixed_as_mm),
-                False,
-            )
-        if scenario.rival_mm_count >= 2:
-            arena.register_agent("rival_pj", latency=LatencyModel(lo, 0.25))
-            agents["rival_pj"] = (
-                PennyJumper("rival_pj", streams.spawn("agent:rival_pj"), base_cfg.penny_jumper),
-                False,
-            )
-
-    return agents
-
-
 def run_world_episode(
     scenario: ScenarioConfig,
     *,
@@ -283,6 +182,7 @@ def run_world_episode(
     subj_max_dd = [0.0]
     subj_max_inv = [0]
     subj_cancels = [0]
+    subj_steps = [0, 0]  # [quoted_steps, total_steps]
 
     def _invoke(aid: str, a_ref: Arena) -> None:
         ts_ns = a_ref.clock.now_ns()
@@ -330,6 +230,9 @@ def run_world_episode(
             if abs(acc.inventory) > subj_max_inv[0]:
                 subj_max_inv[0] = abs(acc.inventory)
             subj_cancels[0] += sum(1 for a in acts if isinstance(a, CancelAction))
+            subj_steps[1] += 1
+            if any(isinstance(a, SubmitAction) for a in acts):
+                subj_steps[0] += 1
         _apply_actions(a_ref, aid, acts)
 
     step_ns = mm_step_ms * NS_PER_MS
@@ -375,16 +278,14 @@ def run_world_episode(
         for f in subject_fills
     )
     n_f = len(fill_recs)
-    eq_arr = np.asarray(subj_equities, dtype=np.float64)
-    if eq_arr.shape[0] >= 3:
-        d_eq = np.diff(eq_arr)
-        sd_eq = float(np.std(d_eq))
-        steps_per_year = max(1.0, (252.0 * 23_400.0) / (mm_step_ms / 1000.0))
-        mtm_sharpe = (
-            float((np.mean(d_eq) / sd_eq) * np.sqrt(steps_per_year)) if sd_eq > 1e-12 else 0.0
-        )
-    else:
-        mtm_sharpe = 0.0
+    mtm_sharpe, mtm_sortino, step_cvar_5, fill_rate, quote_uptime = compute_episode_perf_stats(
+        subj_equities,
+        step_ms=mm_step_ms,
+        fill_count=n_f,
+        episode_seconds=ep_s,
+        quoted_steps=subj_steps[0],
+        total_steps=subj_steps[1],
+    )
 
     return WorldEpisodeResult(
         subject_id=subject_agent.agent_id,
@@ -404,4 +305,8 @@ def run_world_episode(
         max_abs_inventory=max(subj_max_inv[0], abs(subj_acc.inventory)),
         mtm_sharpe=mtm_sharpe,
         cancels_sent=subj_cancels[0],
+        mtm_sortino=mtm_sortino,
+        step_cvar_5=step_cvar_5,
+        fill_rate_per_min=fill_rate,
+        quote_uptime_pct=quote_uptime,
     )

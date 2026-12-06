@@ -69,6 +69,7 @@ def test_every_check_v01_to_v20_fails_on_broken_inputs(
 
     # V05: CLI run error causes FAIL
     with monkeypatch.context() as m:
+        m.setattr(vc.shutil, "which", lambda _cmd: "docker")
         m.setattr(
             vc,
             "run_cmd",

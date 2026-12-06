@@ -90,7 +90,7 @@ def run_ablation_task(task: tuple[str, dict[str, Any], dict[str, Any], int, int]
         ks_state = "NONE"
         tox_tier = "OFF"
         tox_ece = 0.0
-        uptime_pct = 100.0
+        uptime_pct = ep.quote_uptime_pct
 
     ctf = float(cancels) / float(max(1, ep.fill_count))
     return EpisodeSummary(
@@ -115,6 +115,9 @@ def run_ablation_task(task: tuple[str, dict[str, Any], dict[str, Any], int, int]
         tox_ece=round(tox_ece, 6),
         journal_hash=ep.journal_hash,
         state_hash=ep.state_hash,
+        mtm_sortino=round(ep.mtm_sortino, 4),
+        step_cvar_5=round(ep.step_cvar_5, 6),
+        fill_rate_per_min=round(ep.fill_rate_per_min, 3),
     )
 
 
@@ -130,8 +133,16 @@ def execute_parallel_tasks(
     os.environ.setdefault("OMP_NUM_THREADS", "1")
     os.environ.setdefault("MKL_NUM_THREADS", "1")
     cpu_n = os.cpu_count() or 4
+    cgroup_max = os.path.join("/sys/fs/cgroup", "cpu.max")
+    if os.path.isfile(cgroup_max):
+        with open(cgroup_max, encoding="utf-8") as fh:
+            parts = fh.read().strip().split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit() and int(parts[1]) > 0:
+            cpu_n = max(1, round(int(parts[0]) / int(parts[1])))
     cap = 8 if sys.platform == "win32" else 16
-    workers = max_workers if max_workers is not None else max(1, min(len(tasks), cap, cpu_n - 1))
+    workers = (
+        max_workers if max_workers is not None else max(1, min(len(tasks), cap, max(1, cpu_n)))
+    )
     if workers <= 1 or len(tasks) <= 2:
         return [run_ablation_task(t) for t in tasks]
     with ProcessPoolExecutor(max_workers=workers) as pool:

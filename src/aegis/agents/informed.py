@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from aegis.agents.base import (
     AgentAction,
     BaseAgent,
+    CancelAction,
     OracleView,
     PublicMarketView,
     SubmitAction,
@@ -26,6 +27,8 @@ class InformedTraderConfig(BaseModel):
     edge_ticks: float = Field(default=1.5, ge=0.0)
     max_lots: int = Field(default=8, ge=1)
     aggressiveness: float = Field(default=1.0, ge=0.0, le=1.0)
+    max_inventory: int = Field(default=300, ge=1)
+    dislocation_ticks: float = Field(default=6.0, ge=1.0)
 
 
 class InformedTrader(BaseAgent):
@@ -43,40 +46,81 @@ class InformedTrader(BaseAgent):
     def _snipe_with_oracle(
         self, ts_ns: int, view: PublicMarketView, oracle: OracleView
     ) -> list[AgentAction]:
+        actions: list[AgentAction] = [CancelAction(o.order_id) for o in view.resting_orders]
         if float(self.rng.uniform()) > self.config.aggressiveness:
-            return []
+            return actions
         fv = oracle.lead_fundamental_price
         edge = self.config.edge_ticks * view.tick_size
+        disloc = self.config.dislocation_ticks * view.tick_size
+        cap = self.config.max_inventory
 
         if view.best_ask is not None and fv >= view.best_ask + edge:
-            qty = self.config.max_lots * view.lot_size
-            price = snap_ask(fv, view.tick_size)
-            return [
-                SubmitAction(
-                    self.make_order(
-                        side=Side.BUY,
-                        price=price,
-                        qty=qty,
-                        order_type=OrderType.IOC,
-                        ts_sim_ns=ts_ns,
+            mult = 2 if (fv - view.best_ask) > disloc else 1
+            qty = min(cap - view.inventory, mult * self.config.max_lots * view.lot_size)
+            if qty >= view.lot_size:
+                actions.append(
+                    SubmitAction(
+                        self.make_order(
+                            side=Side.BUY,
+                            price=snap_ask(fv, view.tick_size),
+                            qty=qty,
+                            order_type=OrderType.IOC,
+                            ts_sim_ns=ts_ns,
+                        )
                     )
                 )
-            ]
-        if view.best_bid is not None and fv <= view.best_bid - edge:
-            qty = self.config.max_lots * view.lot_size
-            price = snap_bid(max(view.tick_size, fv), view.tick_size)
-            return [
-                SubmitAction(
-                    self.make_order(
-                        side=Side.SELL,
-                        price=price,
-                        qty=qty,
-                        order_type=OrderType.IOC,
-                        ts_sim_ns=ts_ns,
+        elif view.best_bid is not None and fv <= view.best_bid - edge:
+            mult = 2 if (view.best_bid - fv) > disloc else 1
+            qty = min(view.inventory + cap, mult * self.config.max_lots * view.lot_size)
+            if qty >= view.lot_size:
+                actions.append(
+                    SubmitAction(
+                        self.make_order(
+                            side=Side.SELL,
+                            price=snap_bid(max(view.tick_size, fv), view.tick_size),
+                            qty=qty,
+                            order_type=OrderType.IOC,
+                            ts_sim_ns=ts_ns,
+                        )
                     )
                 )
-            ]
-        return []
+
+        # Fundamental dislocation backstop strictly outside normal MM spread
+        passive_qty = 2 * view.lot_size
+        anchor_offset = 3.0 * edge
+        if (
+            view.best_ask is None or view.best_ask > fv + disloc
+        ) and view.inventory - passive_qty >= -cap:
+            ask_p = snap_ask(fv + anchor_offset, view.tick_size)
+            if view.best_bid is None or ask_p > view.best_bid + 1e-9:
+                actions.append(
+                    SubmitAction(
+                        self.make_order(
+                            side=Side.SELL,
+                            price=ask_p,
+                            qty=passive_qty,
+                            order_type=OrderType.POST_ONLY,
+                            ts_sim_ns=ts_ns,
+                        )
+                    )
+                )
+        if (
+            view.best_bid is None or view.best_bid < fv - disloc
+        ) and view.inventory + passive_qty <= cap:
+            bid_p = snap_bid(max(view.tick_size, fv - anchor_offset), view.tick_size)
+            if view.best_ask is None or bid_p < view.best_ask - 1e-9:
+                actions.append(
+                    SubmitAction(
+                        self.make_order(
+                            side=Side.BUY,
+                            price=bid_p,
+                            qty=passive_qty,
+                            order_type=OrderType.POST_ONLY,
+                            ts_sim_ns=ts_ns,
+                        )
+                    )
+                )
+        return actions
 
     def on_step(
         self,
@@ -86,7 +130,7 @@ class InformedTrader(BaseAgent):
     ) -> list[AgentAction]:
         """Fire directional IOC snipe when lead fundamental exceeds touch + edge."""
         if oracle is None:
-            return []
+            return [CancelAction(o.order_id) for o in view.resting_orders]
         return self._snipe_with_oracle(ts_ns, view, oracle)
 
 
@@ -100,6 +144,7 @@ class ToxicityCamouflageConfig(BaseModel):
     benign_trade_prob: float = Field(default=0.30, ge=0.0, le=1.0)
     edge_ticks: float = Field(default=1.5, ge=0.0)
     max_lots: int = Field(default=6, ge=1)
+    max_inventory: int = Field(default=200, ge=1)
 
 
 class ToxicityCamouflage(BaseAgent):
@@ -120,6 +165,7 @@ class ToxicityCamouflage(BaseAgent):
                 edge_ticks=self.config.edge_ticks,
                 max_lots=self.config.max_lots,
                 aggressiveness=1.0,
+                max_inventory=self.config.max_inventory,
             ),
         )
 

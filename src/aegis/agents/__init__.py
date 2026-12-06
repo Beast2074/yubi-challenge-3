@@ -1,7 +1,6 @@
 """Market-making baselines, noise flow, adversaries, and simulation harness."""
 
 from aegis.agents.arena_sim import (
-    AdversaryMix,
     EpisodeFillRecord,
     WorldEpisodeResult,
     run_world_episode,
@@ -40,6 +39,7 @@ from aegis.agents.latency_arb import LatencyArbConfig, LatencyArbitrageur
 from aegis.agents.momentum_ignition import MomentumIgnition, MomentumIgnitionConfig
 from aegis.agents.noise import NoiseTrader, NoiseTraderConfig
 from aegis.agents.quote_stuffer import QuoteStuffer, QuoteStufferConfig
+from aegis.agents.roster import AdversaryMix
 from aegis.agents.sweeper import Sweeper, SweeperConfig
 
 __all__ = [

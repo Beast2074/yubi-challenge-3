@@ -15,6 +15,12 @@ import heapq
 import math
 
 from aegis.core.types import BookLevel, BookSnapshot, Fill, Order, OrderType, Side
+from aegis.exchange.book_views import (
+    build_book_snapshot,
+    build_book_state_repr,
+    collect_resting_orders,
+    shrink_order_in_place,
+)
 from aegis.exchange.models import (
     CancelledOrder,
     CancelResult,
@@ -54,9 +60,22 @@ class OrderBook:
         self._bid_heap: list[int] = []  # stores -price_ticks
         self._ask_heap: list[int] = []  # stores +price_ticks
         self._orders: dict[str, RestingOrder] = {}
+        self._agent_open_qty: dict[tuple[str, Side], int] = {}
         self._seen_order_ids: set[str] = set()
         self._order_seq: int = 0
         self._trade_seq: int = 0
+
+    def open_qty(self, agent_id: str, side: Side) -> int:
+        """Return total remaining resting quantity for `(agent_id, side)` in O(1)."""
+        return self._agent_open_qty.get((agent_id, side), 0)
+
+    def _adjust_open_qty(self, agent_id: str, side: Side, delta: int) -> None:
+        key = (agent_id, side)
+        updated = self._agent_open_qty.get(key, 0) + delta
+        if updated <= 0:
+            self._agent_open_qty.pop(key, None)
+        else:
+            self._agent_open_qty[key] = updated
 
     def price_to_ticks(self, price: float) -> int:
         """Convert positive tick-aligned float price to exact integer tick."""
@@ -150,6 +169,7 @@ class OrderBook:
         level[resting.order_id] = resting
         qty_map[price_ticks] += qty
         self._orders[resting.order_id] = resting
+        self._adjust_open_qty(order.agent_id, order.side, qty)
 
     def _remove_resting(self, resting: RestingOrder) -> None:
         levels = self._bid_levels if resting.side == Side.BUY else self._ask_levels
@@ -157,6 +177,7 @@ class OrderBook:
         level = levels[resting.price_ticks]
         del level[resting.order_id]
         qty_map[resting.price_ticks] -= resting.remaining_qty
+        self._adjust_open_qty(resting.agent_id, resting.side, -resting.remaining_qty)
         if not level:
             del levels[resting.price_ticks]
             del qty_map[resting.price_ticks]
@@ -225,6 +246,7 @@ class OrderBook:
             remaining -= trade_qty
             maker.remaining_qty -= trade_qty
             opp_qty[best_opp] -= trade_qty
+            self._adjust_open_qty(maker.agent_id, maker.side, -trade_qty)
             if maker.remaining_qty == 0:
                 del level[maker.order_id]
                 del self._orders[maker.order_id]
@@ -284,49 +306,15 @@ class OrderBook:
 
     def _shrink_in_place(self, old: RestingOrder, new_order: Order) -> ReplaceResult:
         self._seen_order_ids.add(new_order.client_order_id)
-        levels = self._bid_levels if old.side == Side.BUY else self._ask_levels
-        qty_map = self._bid_qty if old.side == Side.BUY else self._ask_qty
-        reduced_qty = old.remaining_qty - new_order.qty
-        updated = RestingOrder(
-            order_id=new_order.client_order_id,
-            agent_id=old.agent_id,
-            side=old.side,
-            price_ticks=old.price_ticks,
-            price=old.price,
-            remaining_qty=new_order.qty,
-            seq=old.seq,
-            ts_sim_ns=new_order.ts_sim_ns,
-        )
-        level = levels[old.price_ticks]
-        levels[old.price_ticks] = {
-            (new_order.client_order_id if k == old.order_id else k): (
-                updated if k == old.order_id else v
-            )
-            for k, v in level.items()
-        }
-        qty_map[old.price_ticks] -= reduced_qty
-        del self._orders[old.order_id]
-        self._orders[new_order.client_order_id] = updated
-        cancelled = (
-            CancelledOrder(
-                order_id=old.order_id,
-                agent_id=old.agent_id,
-                side=old.side,
-                price=old.price,
-                cancelled_qty=reduced_qty,
-                reason="replace_reduce",
-            ),
-        )
-        match_res = MatchResult(
-            accepted=True, resting=True, fills=(), cancelled=cancelled, expired_qty=0
-        )
-        return ReplaceResult(
-            accepted=True,
-            old_order_id=old.order_id,
-            new_order_id=new_order.client_order_id,
-            preserved_priority=True,
-            cancelled=cancelled,
-            match_result=match_res,
+        return shrink_order_in_place(
+            old=old,
+            new_order=new_order,
+            bid_levels=self._bid_levels,
+            ask_levels=self._ask_levels,
+            bid_qty=self._bid_qty,
+            ask_qty=self._ask_qty,
+            orders=self._orders,
+            adjust_open_qty=self._adjust_open_qty,
         )
 
     def replace(self, old_order_id: str, new_order: Order) -> ReplaceResult:
@@ -373,43 +361,25 @@ class OrderBook:
 
     def resting_orders(self, agent_id: str | None = None) -> tuple[RestingOrder, ...]:
         """Return resting orders sorted deterministically by price-time priority."""
-        all_levels: list[RestingOrder] = []
-        for tick in sorted(self._bid_levels, reverse=True):
-            all_levels.extend(self._bid_levels[tick].values())
-        for tick in sorted(self._ask_levels):
-            all_levels.extend(self._ask_levels[tick].values())
-        if agent_id is None:
-            return tuple(all_levels)
-        return tuple(o for o in all_levels if o.agent_id == agent_id)
+        return collect_resting_orders(
+            bid_levels=self._bid_levels, ask_levels=self._ask_levels, agent_id=agent_id
+        )
 
     def snapshot(self, ts_sim_ns: int, seq: int, depth: int = 3) -> BookSnapshot:
         """Return top-`depth` bid/ask depth snapshot."""
-        bid_ticks = sorted(self._bid_qty, reverse=True)[:depth]
-        ask_ticks = sorted(self._ask_qty)[:depth]
-        bids = tuple(BookLevel(self.ticks_to_price(t), self._bid_qty[t]) for t in bid_ticks)
-        asks = tuple(BookLevel(self.ticks_to_price(t), self._ask_qty[t]) for t in ask_ticks)
-        return BookSnapshot(ts_sim_ns=ts_sim_ns, seq=seq, bids=bids, asks=asks)
+        return build_book_snapshot(
+            bid_qty=self._bid_qty,
+            ask_qty=self._ask_qty,
+            ticks_to_price=self.ticks_to_price,
+            ts_sim_ns=ts_sim_ns,
+            seq=seq,
+            depth=depth,
+        )
 
     def state_repr(self) -> dict[str, object]:
         """Return canonical deterministic book state representation for hashing."""
-        bids = [
-            {
-                "price": self.ticks_to_price(t),
-                "orders": [
-                    {"id": o.order_id, "agent": o.agent_id, "qty": o.remaining_qty, "seq": o.seq}
-                    for o in self._bid_levels[t].values()
-                ],
-            }
-            for t in sorted(self._bid_levels, reverse=True)
-        ]
-        asks = [
-            {
-                "price": self.ticks_to_price(t),
-                "orders": [
-                    {"id": o.order_id, "agent": o.agent_id, "qty": o.remaining_qty, "seq": o.seq}
-                    for o in self._ask_levels[t].values()
-                ],
-            }
-            for t in sorted(self._ask_levels)
-        ]
-        return {"bids": bids, "asks": asks}
+        return build_book_state_repr(
+            bid_levels=self._bid_levels,
+            ask_levels=self._ask_levels,
+            ticks_to_price=self.ticks_to_price,
+        )

@@ -19,7 +19,8 @@ from aegis.agents.arena_sim import run_world_episode
 from aegis.core.config import AegisConfig, EvalConfig, ScenarioConfig
 from aegis.core.rng import RngStreams
 from aegis.eval.ablation import build_ablation_agent
-from aegis.eval.runner import REPO_ROOT, load_base_config
+from aegis.eval.runner import load_base_config
+from aegis.eval.runner_audits import REPO_ROOT
 from aegis.toxicity.model import ToxicityWeights
 
 DEFAULT_REDTEAM_OUT = REPO_ROOT / "artifacts" / "full" / "redteam.json"

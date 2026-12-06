@@ -33,6 +33,9 @@ class EpisodeSummary:
     tox_ece: float
     journal_hash: str
     state_hash: str
+    mtm_sortino: float = 0.0
+    step_cvar_5: float = 0.0
+    fill_rate_per_min: float = 0.0
 
     def to_dict(self) -> dict[str, object]:
         """Serialize as JSON-ready plain dictionary."""
@@ -64,6 +67,10 @@ class GroupSummary:
     mean_markout_5s: float
     mean_uptime_pct: float
     profitable_seed_frac: float
+    cvar_5_pnl: float = 0.0
+    mean_mtm_sortino: float = 0.0
+    mean_step_cvar_5: float = 0.0
+    mean_fill_rate_per_min: float = 0.0
 
     def to_dict(self) -> dict[str, object]:
         """Serialize as JSON-ready plain dictionary."""
@@ -89,10 +96,15 @@ def aggregate_episodes(
     mo1s = np.array([e.mean_markout_1s for e in episodes], dtype=np.float64)
     mo5s = np.array([e.mean_markout_5s for e in episodes], dtype=np.float64)
     upt = np.array([e.uptime_pct for e in episodes], dtype=np.float64)
+    sortinos = np.array([e.mtm_sortino for e in episodes], dtype=np.float64)
+    scvars = np.array([e.step_cvar_5 for e in episodes], dtype=np.float64)
+    frates = np.array([e.fill_rate_per_min for e in episodes], dtype=np.float64)
 
     sd = float(np.std(pnls, ddof=1)) if pnls.shape[0] > 1 else 0.0
     cross_sh = float(np.mean(pnls) / sd) if sd > 1e-12 else 0.0
     q25, q75 = np.percentile(pnls, [25.0, 75.0])
+    k5 = max(1, pnls.shape[0] // 20)
+    cvar5 = float(np.mean(np.sort(pnls)[:k5]))
 
     return GroupSummary(
         agent=agent,
@@ -116,4 +128,8 @@ def aggregate_episodes(
         mean_markout_5s=round(float(np.mean(mo5s)), 5),
         mean_uptime_pct=round(float(np.mean(upt)), 2),
         profitable_seed_frac=round(float(np.mean(pnls > 0.0)), 4),
+        cvar_5_pnl=round(cvar5, 4),
+        mean_mtm_sortino=round(float(np.mean(sortinos)), 4),
+        mean_step_cvar_5=round(float(np.mean(scvars)), 6),
+        mean_fill_rate_per_min=round(float(np.mean(frates)), 3),
     )

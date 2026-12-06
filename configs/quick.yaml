@@ -1,6 +1,6 @@
 # Quick end-to-end sample configuration (fixed deterministic size)
 run_name: quick
-master_seed: 2000
+master_seed: 3000
 
 scenario:
   name: calm
@@ -34,8 +34,8 @@ agent:
   bandit_window_sim_seconds: 30
   toxicity_theta_ticks: 0.5
   toxicity_horizon_ms: 1000
-  theta_pull: 0.65
-  theta_resume: 0.50
+  theta_pull: 0.22
+  theta_resume: 0.15
   toxicity_min_dwell_s: 2.0
   size_scaling_beta: 1.0
   ewma_vol_halflife_events: 200
@@ -44,7 +44,7 @@ agent:
 eval:
   seeds_train: [0, 999]
   seeds_val: [1000, 1199]
-  seeds_test: [2000, 2199]
+  seeds_test: [3000, 3199]
   bootstrap_resamples: 10000
   quick_seeds: 10
   quick_scenarios: 3

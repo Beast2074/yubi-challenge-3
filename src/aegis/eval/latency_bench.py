@@ -199,7 +199,7 @@ def default_bench_config() -> AegisConfig:
 
     return AegisConfig(
         run_name="bench",
-        master_seed=2000,
+        master_seed=3000,
         scenario=_dummy_scenario(),
         risk=RiskConfig(
             q_max=50,
@@ -226,7 +226,7 @@ def default_bench_config() -> AegisConfig:
         eval=EvalConfig(
             seeds_train=SeedRange(start=0, end=999),
             seeds_val=SeedRange(start=1000, end=1199),
-            seeds_test=SeedRange(start=2000, end=2199),
+            seeds_test=SeedRange(start=3000, end=3199),
             bootstrap_resamples=1000,
             quick_seeds=10,
             quick_scenarios=3,

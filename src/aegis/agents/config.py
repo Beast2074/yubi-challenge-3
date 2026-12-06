@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -70,15 +71,25 @@ class BaselinesRosterConfig(BaseModel):
     penny_jumper: PennyJumperConfig
 
 
+@lru_cache(maxsize=4)
+def _load_cached_adversaries(target: Path) -> AdversariesRosterConfig:
+    raw = yaml.safe_load(target.read_text(encoding="utf-8"))
+    return AdversariesRosterConfig.model_validate(raw)
+
+
+@lru_cache(maxsize=4)
+def _load_cached_baselines(target: Path) -> BaselinesRosterConfig:
+    raw = yaml.safe_load(target.read_text(encoding="utf-8"))
+    return BaselinesRosterConfig.model_validate(raw)
+
+
 def load_adversaries_config(path: Path | None = None) -> AdversariesRosterConfig:
     """Load and validate adversary parameters from YAML."""
     target = path if path is not None else CONFIGS_AGENTS_DIR / "adversaries.yaml"
-    raw = yaml.safe_load(target.read_text(encoding="utf-8"))
-    return AdversariesRosterConfig.model_validate(raw)
+    return _load_cached_adversaries(target.resolve())
 
 
 def load_baselines_config(path: Path | None = None) -> BaselinesRosterConfig:
     """Load and validate baseline/rival agent parameters from YAML."""
     target = path if path is not None else CONFIGS_AGENTS_DIR / "baselines.yaml"
-    raw = yaml.safe_load(target.read_text(encoding="utf-8"))
-    return BaselinesRosterConfig.model_validate(raw)
+    return _load_cached_baselines(target.resolve())

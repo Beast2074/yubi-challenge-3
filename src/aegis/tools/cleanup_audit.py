@@ -11,7 +11,7 @@ from pathlib import Path
 import orjson
 
 ROOT = Path(__file__).resolve().parents[3]
-MAX_SRC_LINES = 600
+MAX_SRC_LINES = 400
 REQUIRED_CONFIG_REFS: tuple[str, ...] = (
     "quick.yaml",
     "eval.yaml",

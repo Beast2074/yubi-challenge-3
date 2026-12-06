@@ -2,16 +2,29 @@
 
 from __future__ import annotations
 
-import re
 import shutil
 import subprocess
 import sys
-import tempfile
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import orjson
+
+from aegis.tools.verify_pinning import (
+    find_uv_cmd as _find_uv_cmd_for_root,
+)
+from aegis.tools.verify_pinning import (
+    validate_dockerfile as _validate_dockerfile,
+)
+from aegis.tools.verify_pinning import (
+    validate_exact_pins as _validate_exact_pins,
+)
+from aegis.tools.verify_pinning import (
+    validate_hashed_lock as _validate_hashed_lock_with_root,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -72,21 +85,12 @@ def tail_line(proc: subprocess.CompletedProcess[str]) -> str:
 
 
 def find_uv_cmd() -> list[str] | None:
-    """Locate `uv` executable on PATH or user-site Scripts without relying on venv."""
-    uv_bin = shutil.which("uv")
-    if uv_bin:
-        return [uv_bin]
-    candidates: list[Path] = [Path.home() / ".local" / "bin" / "uv"]
-    appdata = Path.home() / "AppData" / "Roaming" / "Python"
-    if appdata.exists():
-        candidates.extend(appdata.glob("Python3*/Scripts/uv.exe"))
-    for candidate in candidates:
-        if candidate.is_file():
-            return [str(candidate)]
-    probe = run_cmd([sys.executable, "-m", "uv", "--version"])
-    if probe.returncode == 0:
-        return [sys.executable, "-m", "uv"]
-    return None
+    """Locate `uv` executable cleanly."""
+    return _find_uv_cmd_for_root(ROOT)
+
+
+def _validate_hashed_lock(path: Path) -> list[str]:
+    return _validate_hashed_lock_with_root(path, root=ROOT)
 
 
 def check_v01_layout() -> CheckResult:
@@ -123,94 +127,6 @@ def check_v01_layout() -> CheckResult:
         "PASS",
         f"17-entry allowlist verified; {len(list(ROOT.iterdir()))} root entries checked",
     )
-
-
-def _validate_exact_pins(deps: list[str], section: str) -> list[str]:
-    errors: list[str] = []
-    exact_re = re.compile(r"^[A-Za-z0-9._-]+(\[[A-Za-z0-9._,-]+\])?==[^\s;<>~!]+(\s*;.*)?$")
-    for dep in deps:
-        low = dep.lower()
-        if "websockets" in low or "lightgbm" in low:
-            errors.append(f"{section}: forbidden dropped dependency {dep!r}")
-        if not exact_re.match(dep.strip()):
-            errors.append(f"{section}: non-exact pin {dep!r}")
-    return errors
-
-
-def _validate_hashed_lock(path: Path) -> list[str]:
-    if not path.is_file():
-        return [f"Missing lockfile: {path.relative_to(ROOT).as_posix()}"]
-    errors: list[str] = []
-    pkg_count = 0
-    has_hash = True
-    current_pkg = ""
-    runtime_only_forbidden = ("scipy", "scikit-learn", "optuna")
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if stripped.startswith("--hash="):
-            if "sha256:" not in stripped:
-                errors.append(f"{path.name}: non-sha256 hash on {current_pkg}")
-            has_hash = True
-            continue
-        if stripped.startswith("-"):
-            errors.append(f"{path.name}: unexpected pip option {stripped!r}")
-            continue
-        if not has_hash:
-            errors.append(f"{path.name}: missing --hash for {current_pkg!r}")
-        pkg_part = stripped.split(";", 1)[0].rstrip(" \\").strip()
-        if "==" not in pkg_part:
-            errors.append(f"{path.name}: missing == pin in {pkg_part!r}")
-        pkg_name = pkg_part.split("==", 1)[0].lower()
-        if pkg_name in {"websockets", "lightgbm"}:
-            errors.append(f"{path.name}: forbidden dropped dependency {pkg_part!r}")
-        if path.name == "requirements.lock" and pkg_name in runtime_only_forbidden:
-            errors.append(
-                f"{path.name}: heavy dev/full package {pkg_part!r} not allowed in runtime"
-            )
-        current_pkg = pkg_part
-        has_hash = False
-        pkg_count += 1
-    if not has_hash:
-        errors.append(f"{path.name}: missing --hash for {current_pkg!r}")
-    if pkg_count == 0:
-        errors.append(f"{path.name}: empty lockfile")
-    return errors
-
-
-def _validate_dockerfile(path: Path) -> list[str]:
-    if not path.is_file():
-        return ["Missing Dockerfile"]
-    text = path.read_text(encoding="utf-8")
-    errors: list[str] = []
-    if "apt-get" in text:
-        errors.append("Dockerfile must not invoke apt-get")
-
-    from_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("FROM ")]
-    if not from_lines:
-        errors.append("Dockerfile contains no FROM instruction")
-    stage_aliases: set[str] = set()
-    for line in from_lines:
-        tokens = line.split()
-        image_ref = tokens[1]
-        is_internal = image_ref in stage_aliases
-        if len(tokens) >= 4 and tokens[2].upper() == "AS":
-            stage_aliases.add(tokens[3])
-        if is_internal:
-            continue
-        if ":latest" in image_ref or not re.search(r":3\.12\.\d+-slim-bookworm", image_ref):
-            errors.append(f"Dockerfile FROM must pin exact 3.12.x-slim-bookworm tag: {line!r}")
-
-    pip_lines = [line.strip() for line in text.splitlines() if "pip install" in line]
-    if not pip_lines:
-        errors.append("Dockerfile has no pip install step")
-    for line in pip_lines:
-        if "--require-hashes" not in line or "--only-binary=:all:" not in line:
-            errors.append(
-                f"Dockerfile pip install missing --require-hashes/--only-binary=:all:: {line!r}"
-            )
-    return errors
 
 
 def check_v03_pinning() -> CheckResult:
@@ -261,52 +177,75 @@ def check_v03_pinning() -> CheckResult:
 
 
 def check_v05_one_command_run() -> CheckResult:
-    """V05: Execute quick config end-to-end twice and verify determinism and risk bounds."""
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        dir_a = tmp_path / "run_a"
-        dir_b = tmp_path / "run_b"
-        for out_dir in (dir_a, dir_b):
-            proc = run_cmd(
-                [
-                    sys.executable,
-                    "-m",
-                    "aegis.cli",
-                    "run",
-                    "--config",
-                    "configs/quick.yaml",
-                    "--output-dir",
-                    str(out_dir),
-                ]
-            )
-            if proc.returncode != 0:
-                return CheckResult("V05", "One-command run", "FAIL", proc.stderr.strip()[:200])
-
-        sa = orjson.loads((dir_a / "summary.json").read_bytes())
-        sb = orjson.loads((dir_b / "summary.json").read_bytes())
-        if sa["journal_hash"] != sb["journal_hash"] or sa["state_hash"] != sb["state_hash"]:
-            return CheckResult("V05", "One-command run", "FAIL", "Repeated quick runs diverged")
-        if abs(int(sa["final_inventory"])) > int(sa["q_max"]) or int(sa["fill_count"]) <= 0:
-            return CheckResult("V05", "One-command run", "FAIL", f"Invalid summary bounds: {sa}")
-        if (
-            int(sa.get("episodes_count", 0)) != 30
-            or int(sa.get("n_seeds", 0)) != 10
-            or int(sa.get("n_scenarios", 0)) != 3
-            or int(sa.get("episode_seconds", 0)) != 300
-            or abs(int(sa.get("max_abs_inventory", 999))) > int(sa["q_max"])
-        ):
+    """V05: Execute quick Docker container twice offline (`--cpus=2 --memory=2g --network none`)."""
+    docker_exe = shutil.which("docker")
+    if docker_exe is None:
+        if Path("/.dockerenv").exists():
             return CheckResult(
-                "V05", "One-command run", "FAIL", f"Quick spec mismatch (expected 10x3x300s): {sa}"
+                "V05", "One-command run", "SKIPPED", "Inside container without Docker CLI"
             )
-        return CheckResult(
-            "V05",
-            "One-command run",
-            "PASS",
+        return CheckResult("V05", "One-command run", "FAIL", "Docker CLI not found")
+
+    cmd = [
+        docker_exe,
+        "run",
+        "--rm",
+        "--cpus=2",
+        "--memory=2g",
+        "--network",
+        "none",
+        "aegis:latest",
+    ]
+    summaries: list[dict[str, Any]] = []
+    durations: list[float] = []
+    for _ in range(2):
+        t0 = time.monotonic()
+        proc = run_cmd(cmd)
+        dt = time.monotonic() - t0
+        if proc.returncode != 0:
+            return CheckResult("V05", "One-command run", "FAIL", tail_line(proc))
+        if dt >= 120.0:
+            return CheckResult("V05", "One-command run", "FAIL", f"Docker run took {dt:.1f}s>=120s")
+        json_line = next(
             (
-                f"10x3x300s deterministic CLI run (eps={sa['episodes_count']}, "
-                f"fills={sa['fill_count']}, mean_pnl={sa['pnl']}, hash={sa['state_hash'][:12]}...)"
+                ln.strip()
+                for ln in reversed(proc.stdout.splitlines())
+                if ln.strip().startswith("{") and '"state_hash"' in ln
             ),
+            "",
         )
+        if not json_line:
+            return CheckResult("V05", "One-command run", "FAIL", "Missing summary JSON from Docker")
+        summaries.append(orjson.loads(json_line))
+        durations.append(dt)
+
+    sa, sb = summaries[0], summaries[1]
+    if sa["journal_hash"] != sb["journal_hash"] or sa["state_hash"] != sb["state_hash"]:
+        return CheckResult(
+            "V05", "One-command run", "FAIL", "Repeated offline Docker runs diverged"
+        )
+    q_max = int(sa["q_max"])
+    if abs(int(sa["final_inventory"])) > q_max or int(sa["fill_count"]) <= 0:
+        return CheckResult("V05", "One-command run", "FAIL", f"Invalid summary bounds: {sa}")
+    if (
+        int(sa.get("episodes_count", 0)) != 30
+        or int(sa.get("n_seeds", 0)) != 10
+        or int(sa.get("n_scenarios", 0)) != 3
+        or int(sa.get("episode_seconds", 0)) != 300
+        or abs(int(sa.get("max_abs_inventory", 999))) > q_max
+    ):
+        return CheckResult(
+            "V05", "One-command run", "FAIL", f"Quick spec mismatch (expected 10x3x300s): {sa}"
+        )
+    return CheckResult(
+        "V05",
+        "One-command run",
+        "PASS",
+        (
+            f"Docker offline 10x3x300s ({durations[0]:.1f}s/{durations[1]:.1f}s, "
+            f"eps=30, fills={sa['fill_count']}, hash={str(sa['state_hash'])[:12]}...)"
+        ),
+    )
 
 
 def check_v06_determinism() -> CheckResult:
@@ -391,149 +330,41 @@ def check_v07_tests_and_coverage() -> CheckResult:
         return CheckResult("V07", "Test suite & coverage", "FAIL", "Missing coverage.json")
     cov_data = orjson.loads(cov_path.read_bytes())
     pct = float(cov_data["totals"]["percent_covered"])
+    branch_pct = float(cov_data["totals"].get("percent_branches_covered", 0.0))
     if pct < 85.0:
         return CheckResult(
-            "V07", "Test suite & coverage", "FAIL", f"Branch coverage {pct:.2f}% < 85.0%"
+            "V07",
+            "Test suite & coverage",
+            "FAIL",
+            f"Combined line+branch coverage {pct:.2f}% < 85.0% (branch-only={branch_pct:.2f}%)",
         )
     return CheckResult(
-        "V07", "Test suite & coverage", "PASS", f"All pytest passed; branch coverage={pct:.2f}%"
+        "V07",
+        "Test suite & coverage",
+        "PASS",
+        f"All pytest passed; combined line+branch={pct:.2f}% (branch-only={branch_pct:.2f}%)",
     )
 
 
 def check_v10_stress_adversarial() -> CheckResult:
     """V10: Verify 3x stress summary invariants and run adversarial pytest checks."""
-    stress_file = ROOT / "artifacts" / "full" / "stress_summary.json"
-    if not stress_file.is_file():
-        return CheckResult(
-            "V10", "Stress and adversarial", "FAIL", "Missing artifacts/full/stress_summary.json"
-        )
-    st = orjson.loads(stress_file.read_bytes())
-    if not st.get("invariant_inv01_ok") or int(st.get("episodes_run", 0)) < 30:
-        return CheckResult("V10", "Stress and adversarial", "FAIL", f"Stress gate invalid: {st}")
-    proc = run_cmd([sys.executable, "-m", "pytest", "tests/adversarial", "-q"])
-    if proc.returncode != 0:
-        return CheckResult("V10", "Stress and adversarial", "FAIL", proc.stderr.strip()[:200])
-    return CheckResult(
-        "V10",
-        "Stress and adversarial",
-        "PASS",
-        (
-            f"3x stress max|inv|={st['max_observed_abs_inventory']}<={st['q_max']}; "
-            "adversarial suite passed"
-        ),
-    )
+    from aegis.tools.verify_artifact_checks import run_v10_stress_adversarial
+
+    return run_v10_stress_adversarial(ROOT, run_cmd)
 
 
 def check_v12_artifact_provenance() -> CheckResult:
     """V12: Verify full artifact freshness, manifest, weights hash, 1800s spec, and test splits."""
-    import hashlib
+    from aegis.tools.verify_artifact_checks import run_v12_artifact_provenance
 
-    from aegis.core.hashing import compute_code_config_sha256
-
-    full_dir = ROOT / "artifacts" / "full"
-    req_files = (
-        "env.json",
-        "manifest.json",
-        "results.json",
-        "ablation.json",
-        "league.json",
-        "submission_numbers.json",
-        "stress_summary.json",
-    )
-    missing = [f for f in req_files if not (full_dir / f).is_file()]
-    if missing:
-        return CheckResult(
-            "V12", "Artifact provenance", "FAIL", f"Missing artifacts/full/{missing}"
-        )
-
-    manifest = orjson.loads((full_dir / "manifest.json").read_bytes())
-    expected_code_sha = compute_code_config_sha256(ROOT)
-    if manifest.get("code_config_sha256") != expected_code_sha:
-        return CheckResult(
-            "V12",
-            "Artifact provenance",
-            "FAIL",
-            "Stale artifacts/full: code_config_sha256 does not match current src/configs",
-        )
-    if (
-        int(manifest.get("episode_seconds", 0)) != 1800
-        or int(manifest.get("n_main_seeds", 0)) != 200
-        or int(manifest.get("n_scenarios", 0)) != 8
-    ):
-        return CheckResult(
-            "V12",
-            "Artifact provenance",
-            "FAIL",
-            f"Manifest does not match 200x8x1800s spec: {manifest}",
-        )
-
-    w_path = ROOT / "configs" / "agents" / "toxicity_weights.json"
-    actual_w = (
-        hashlib.sha256(w_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-        if w_path.is_file()
-        else "missing"
-    )
-    if manifest.get("toxicity_weights_sha256") != actual_w:
-        return CheckResult(
-            "V12", "Artifact provenance", "FAIL", "toxicity_weights SHA-256 mismatch"
-        )
-
-    results = orjson.loads((full_dir / "results.json").read_bytes())
-    ablation = orjson.loads((full_dir / "ablation.json").read_bytes())
-    if len(results) < 1600 or len(ablation) < 1440:
-        return CheckResult(
-            "V12",
-            "Artifact provenance",
-            "FAIL",
-            f"Expected >=1600 A5 & >=1440 ablation episodes, got {len(results)} / {len(ablation)}",
-        )
-    bad_seeds = [r["seed"] for r in results if not (2000 <= int(r["seed"]) <= 2199)]
-    if bad_seeds:
-        return CheckResult(
-            "V12", "Artifact provenance", "FAIL", f"Non-test seeds in full results: {bad_seeds[:5]}"
-        )
-    return CheckResult(
-        "V12",
-        "Artifact provenance",
-        "PASS",
-        f"{len(results)}x1800s test episodes verified in [2000,2199]; provenance fresh",
-    )
+    return run_v12_artifact_provenance(ROOT)
 
 
 def check_v20_benchmarks() -> CheckResult:
     """V20: Verify full benchmarks, toxicity test/OOD AUC+ECE, INV-14 SLA, league, and replay."""
-    sub_path = ROOT / "artifacts" / "full" / "submission_numbers.json"
-    if not sub_path.is_file():
-        return CheckResult("V20", "Benchmarks produced", "FAIL", "Missing submission_numbers.json")
-    sub = orjson.loads(sub_path.read_bytes())
-    lat = sub.get("latency_bench", {})
-    rep = sub.get("replay_audit", {})
-    tox = sub.get("toxicity_eval", {})
-    if (
-        len(sub.get("a5_by_scenario", [])) != 8
-        or len(sub.get("scenario_ci_95", [])) != 8
-        or len(sub.get("ablation_overall", [])) != 6
-        or not sub.get("league_standings")
-    ):
-        return CheckResult("V20", "Benchmarks produced", "FAIL", "Incomplete benchmark tables")
-    if not {"test_id_auc", "test_id_ece", "test_ood_auc", "test_ood_ece"}.issubset(tox.keys()):
-        return CheckResult("V20", "Benchmarks produced", "FAIL", "Missing toxicity test/OOD eval")
-    if (
-        float(lat.get("policy_step_p99_us", 9999)) >= 500.0
-        or float(lat.get("arena_full_events_per_s", 0)) < 20_000
-    ):
-        return CheckResult("V20", "Benchmarks produced", "FAIL", f"INV-14 SLA failed: {lat}")
-    if not rep.get("exact_deterministic") or not rep.get("conservative_le_exact"):
-        return CheckResult("V20", "Benchmarks produced", "FAIL", f"Replay audit failed: {rep}")
-    return CheckResult(
-        "V20",
-        "Benchmarks produced",
-        "PASS",
-        (
-            f"8 scenarios (1800s), CI+tox(ID/OOD), 6 ablations, league & replay; "
-            f"p99={lat['policy_step_p99_us']}us, arena={lat['arena_full_events_per_s']} ev/s"
-        ),
-    )
+    from aegis.tools.verify_artifact_checks import run_v20_benchmarks
+
+    return run_v20_benchmarks(ROOT)
 
 
 def check_v08_lint_types() -> CheckResult:
