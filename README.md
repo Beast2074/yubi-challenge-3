@@ -42,11 +42,11 @@ flowchart LR
 | `toxicity_camouflage` | 200 | 37.99 | 8.0741 | 64.49 | 91.96 | 25.81 | 49.0 | +0.02509 | 0.0235% | 95.21% |
 
 - Global `Q_max` compliance (`|q| <= 50` across ALL agents): max `|inv| = 50` (`0` violations across `1600` episodes / `2,776,738` fills).
-- Latency (`INV-14`, Linux Docker): `arena_full = 59521.0 ev/s`, `book_only = 143653.0 orders/s`, step `p50 = 66.94 us`, `p95 = 98.95 us`, `p99 = 138.51 us` (`< 500 us` SLA).
+- Latency (`INV-14`, Linux Docker): `arena_full = 56237.0 ev/s`, `book_only = 184255.7 orders/s`, step `p50 = 63.47 us`, `p95 = 94.47 us`, `p99 = 207.26 us` (`< 500 us` SLA).
 - `3x` stress suite (`30` episodes): `max|inv| = 20 <= 50` (`invariant_inv01_ok=True`).
 - Replay audit (`INV-04`, `120` frames): `exact_fills=39`, `conservative_fills=39`, `exact_deterministic=True`, `conservative_le_exact=True`.
 - Toxicity (`tier1-round2-v1`, SHA-256 `f81c111c48f6...`): `train_auc_tier1 = 0.6231`, `train_auc_tier2 = 0.6078`, `val_ece_after = 0.0087`, `test_id_auc = 0.6887` (ECE `0.0136`), `test_ood_auc = 0.6672` (ECE `0.0132`).
-- Test coverage (`V07`): combined line+branch `87.91%` (branch-only `75.76%`).
+- Test coverage (`V07`): combined line+branch `88.45%` (branch-only `76.55%`; earlier `b0b0562` `88.82%` combined line+branch / `77.5%` branch-only).
 
 ## Component Ablation (`A0..A5`, `n=240` Paired Episodes)
 
@@ -82,7 +82,7 @@ flowchart LR
 
 - `A5` (`237.59`) earns less mean PnL than unthrottled `A3` (`301.73`) / `A4` (`301.40`) because safety throttling and fill-rate PI widening exchange raw aggressive capture for tighter tail drawdown.
 - Bandit comparison (`A4` vs `A3`): mean PnL `301.40` vs `301.73` (cross-seed Sharpe `0.5296` vs `0.5283`).
-- OOD toxicity generalization remains modest (`test_ood_auc=0.6672`, ECE `0.0132`) under unseen `0.05` tick-size and elevated volatility.
-- Prior development cycles inspected earlier test seeds `[2000..2199]`; after freezing simulator, limit, and toxicity fixes, this evaluation ran once on untouched holdout seeds `[3000..3199]`.
+- OOD toxicity generalization remains modest (`test_ood_auc=0.6672`, ECE `0.0132`; pre-fix `b0b0562` had `test_ood_auc=0.5662`, ECE `0.1466`) under unseen `0.05` tick-size and elevated volatility.
+- Prior development cycles inspected earlier test seeds `[2000..2199]`; after freezing simulator, limit, and toxicity fixes (`609394f`), `task-2351` ran on `[3000..3199]`, and only a 1-line duplicate barrel import (`17b8cb8`), audit tooling/tests, and `finalize.py` (`99b549a`) changed cleanly (zero tuning on `3000..3199`) before the final clean re-run on `36a91f39`.
 - Discrete-event simulation study only; no live exchange profitability is claimed.
 - External tournament integration (`WsGateway`) is out of scope (`V18=N/A`). The exchange gateway interface is clean so a live gateway could be added later.

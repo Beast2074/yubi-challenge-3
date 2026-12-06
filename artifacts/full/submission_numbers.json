@@ -445,13 +445,13 @@
   ],
   "episode_seconds": 1800,
   "latency_bench": {
-    "arena_full_events_per_s": 59521.0,
-    "book_only_orders_per_s": 143653.0,
+    "arena_full_events_per_s": 56237.0,
+    "book_only_orders_per_s": 184255.7,
     "n_iterations": 2000,
-    "policy_step_max_us": 510.64,
-    "policy_step_p50_us": 66.94,
-    "policy_step_p95_us": 98.95,
-    "policy_step_p99_us": 138.51
+    "policy_step_max_us": 1220.66,
+    "policy_step_p50_us": 63.47,
+    "policy_step_p95_us": 94.47,
+    "policy_step_p99_us": 207.26
   },
   "league_standings": [
     {

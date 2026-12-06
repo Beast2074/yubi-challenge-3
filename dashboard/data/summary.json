@@ -449,22 +449,22 @@
     "a5_paired_median_pnl": 60.768,
     "a5_paired_sharpe": 0.578,
     "a5_paired_worst_dd_pct": 0.1045,
-    "arena_full_events_per_s": 59521.0,
+    "arena_full_events_per_s": 56237.0,
     "max_observed_abs_inv": 50,
     "mean_scenario_pnl": 237.57,
     "mean_scenario_sharpe": 17.4491,
-    "policy_step_p99_us": 138.51,
+    "policy_step_p99_us": 207.26,
     "total_a5_episodes": 1600,
     "total_a5_fills": 2776738
   },
   "latency_bench": {
-    "arena_full_events_per_s": 59521.0,
-    "book_only_orders_per_s": 143653.0,
+    "arena_full_events_per_s": 56237.0,
+    "book_only_orders_per_s": 184255.7,
     "n_iterations": 2000,
-    "policy_step_max_us": 510.64,
-    "policy_step_p50_us": 66.94,
-    "policy_step_p95_us": 98.95,
-    "policy_step_p99_us": 138.51
+    "policy_step_max_us": 1220.66,
+    "policy_step_p50_us": 63.47,
+    "policy_step_p95_us": 94.47,
+    "policy_step_p99_us": 207.26
   },
   "league_standings": [
     {
@@ -530,13 +530,13 @@
   ],
   "meta": {
     "coverage": {
-      "branch_only_pct": 75.76,
-      "combined_line_branch_pct": 87.91
+      "branch_only_pct": 76.55,
+      "combined_line_branch_pct": 88.45
     },
     "env": {
       "aegis_version": "0.1.0",
       "cpu_count": 24,
-      "git_sha": "609394faee95533e58ac93e99d1b5d6c17f48b3b",
+      "git_sha": "36a91f39cb1e3bf49d1b4aa03a217b1730752de6",
       "in_docker": true,
       "machine": "x86_64",
       "numba": "0.68.1",
@@ -545,7 +545,7 @@
       "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
       "pydantic": "2.14.4",
       "python": "3.12.6",
-      "timestamp_utc": "2026-12-06T06:20:25.666405+00:00",
+      "timestamp_utc": "2026-12-06T09:17:53.388395+00:00",
       "yaml": "6.0.4"
     },
     "episode_seconds": 1800,

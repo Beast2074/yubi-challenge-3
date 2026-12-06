@@ -1,9 +1,9 @@
 {
-  "code_config_sha256": "f784b5e56dffd191e60edae98bd4592199b3477f32ccf659b813f770bced43cb",
+  "code_config_sha256": "c617c3da3177135e468fc8dc4b74dab1d7b378043218b04876650aebf4b8e3dd",
   "env": {
     "aegis_version": "0.1.0",
     "cpu_count": 24,
-    "git_sha": "609394faee95533e58ac93e99d1b5d6c17f48b3b",
+    "git_sha": "36a91f39cb1e3bf49d1b4aa03a217b1730752de6",
     "in_docker": true,
     "machine": "x86_64",
     "numba": "0.68.1",
@@ -12,7 +12,7 @@
     "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
     "pydantic": "2.14.4",
     "python": "3.12.6",
-    "timestamp_utc": "2026-12-06T06:20:25.666405+00:00",
+    "timestamp_utc": "2026-12-06T09:17:53.388395+00:00",
     "yaml": "6.0.4"
   },
   "episode_seconds": 1800,
