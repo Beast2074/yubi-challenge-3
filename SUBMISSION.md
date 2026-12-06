@@ -1,7 +1,7 @@
 # Problem 3 - Adversarial Market-Making Agent
 
-Candidate Name: <FILL>
-Institution & Roll Identifier: <FILL>
+Candidate Name: Shivansh Shukla
+Institution & Roll Identifier: VIT BHOPAL, 23BAI10457
 GitHub Repository Link: <FILL>
 Target Commit Hash: <FILL>
 
