@@ -1,62 +1,62 @@
 [
   {
-    "agent_name": "rival_FixedASMM",
-    "mean_abs_inv": 7.35,
-    "mean_fills": 60.8,
-    "mean_markout_1s": 0.34191,
-    "mean_pnl": 19.777,
-    "median_pnl": 4.544,
-    "n_episodes": 60,
-    "win_rate": 0.4
-  },
-  {
     "agent_name": "rival_PennyJumper",
-    "mean_abs_inv": 11.33,
-    "mean_fills": 803.7,
-    "mean_markout_1s": 0.02251,
-    "mean_pnl": 18.848,
-    "median_pnl": 5.832,
+    "mean_abs_inv": 12.55,
+    "mean_fills": 821.4,
+    "mean_markout_1s": 0.01803,
+    "mean_pnl": 18.164,
+    "median_pnl": 4.968,
     "n_episodes": 60,
     "win_rate": 0.4833
   },
   {
-    "agent_name": "aegis_a5",
-    "mean_abs_inv": 1.82,
-    "mean_fills": 142.2,
-    "mean_markout_1s": 0.03848,
-    "mean_pnl": 6.34,
-    "median_pnl": 2.434,
+    "agent_name": "rival_SymmetricMM",
+    "mean_abs_inv": 20.15,
+    "mean_fills": 370.5,
+    "mean_markout_1s": 0.00434,
+    "mean_pnl": 12.893,
+    "median_pnl": -0.944,
     "n_episodes": 60,
-    "win_rate": 0.0
+    "win_rate": 0.2833
   },
   {
-    "agent_name": "rival_TightSpreadRivalMM",
-    "mean_abs_inv": 1.92,
-    "mean_fills": 808.0,
-    "mean_markout_1s": -0.00625,
-    "mean_pnl": -8.167,
-    "median_pnl": -2.541,
+    "agent_name": "aegis_a5",
+    "mean_abs_inv": 2.0,
+    "mean_fills": 103.2,
+    "mean_markout_1s": 0.08324,
+    "mean_pnl": 10.762,
+    "median_pnl": 1.744,
     "n_episodes": 60,
-    "win_rate": 0.0833
+    "win_rate": 0.0333
   },
   {
     "agent_name": "rival_SkewedRivalMM",
-    "mean_abs_inv": 4.25,
-    "mean_fills": 524.5,
-    "mean_markout_1s": -0.01009,
-    "mean_pnl": -9.798,
-    "median_pnl": -2.906,
+    "mean_abs_inv": 3.8,
+    "mean_fills": 381.0,
+    "mean_markout_1s": 0.00653,
+    "mean_pnl": 9.745,
+    "median_pnl": -0.422,
     "n_episodes": 60,
     "win_rate": 0.0
   },
   {
-    "agent_name": "rival_SymmetricMM",
-    "mean_abs_inv": 22.03,
-    "mean_fills": 530.6,
-    "mean_markout_1s": -0.01302,
-    "mean_pnl": -24.57,
-    "median_pnl": -13.412,
+    "agent_name": "rival_FixedASMM",
+    "mean_abs_inv": 3.48,
+    "mean_fills": 10.5,
+    "mean_markout_1s": 0.39329,
+    "mean_pnl": 9.038,
+    "median_pnl": 5.179,
     "n_episodes": 60,
-    "win_rate": 0.0333
+    "win_rate": 0.2
+  },
+  {
+    "agent_name": "rival_TightSpreadRivalMM",
+    "mean_abs_inv": 1.37,
+    "mean_fills": 639.2,
+    "mean_markout_1s": 0.00557,
+    "mean_pnl": 8.483,
+    "median_pnl": 0.649,
+    "n_episodes": 60,
+    "win_rate": 0.0
   }
 ]
