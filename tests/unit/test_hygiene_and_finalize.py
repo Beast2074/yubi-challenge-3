@@ -27,9 +27,17 @@ def test_cleanup_audit_and_v14_pass() -> None:
 
 
 def test_finalize_populates_submission_within_word_budget() -> None:
-    orig = (ROOT / "SUBMISSION.md").read_text(encoding="utf-8")
+    sub_orig = (ROOT / "SUBMISSION.md").read_text(encoding="utf-8")
+    pre_p12 = (
+        sub_orig.split("## 8.", 1)[0]
+        .replace(sub_orig.splitlines()[2], "Candidate Name: <FILL>")
+        .replace(sub_orig.splitlines()[3], "Institution & Roll Identifier: <FILL>")
+        .replace(sub_orig.splitlines()[4], "GitHub Repository Link: <FILL>")
+        .replace(sub_orig.splitlines()[5], "Target Commit Hash: <FILL>")
+        + "## 8. AI Assistance Audit Log\n\n<FILL>Pending AI audit summary.</FILL>\n"
+    )
     filled = populate_submission_fields(
-        orig,
+        pre_p12,
         name="Ada Lovelace",
         college="IIT Madras",
         roll="CS22B001",
@@ -48,7 +56,7 @@ def test_finalize_populates_submission_within_word_budget() -> None:
 
     with pytest.raises(ValueError, match="> 800"):
         populate_submission_fields(
-            orig,
+            pre_p12,
             name="A",
             college="B",
             roll="C",

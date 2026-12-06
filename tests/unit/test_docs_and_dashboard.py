@@ -59,16 +59,25 @@ def test_generated_reports_and_dashboard_provenance() -> None:
 
 
 def test_v02_fails_with_fill_placeholders_and_passes_when_populated(tmp_path: Path) -> None:
-    # Current pre-P12 SUBMISSION.md still has <FILL> placeholders, so V02 MUST FAIL
-    v02_repo = check_v02_submission_md(ROOT)
-    assert v02_repo.status == "FAIL"
-    assert "<FILL>" in v02_repo.evidence
-
-    # Once candidate fields & Section 8 are filled, V02 PASSES
     _copy_report_inputs(tmp_path)
     sub_orig = (ROOT / "SUBMISSION.md").read_text(encoding="utf-8")
+    # Build a synthetic pre-P12 copy with <FILL> placeholders independent of repo P12 state
+    pre_p12 = (
+        sub_orig.split("## 8.", 1)[0]
+        .replace(sub_orig.splitlines()[2], "Candidate Name: <FILL>")
+        .replace(sub_orig.splitlines()[3], "Institution & Roll Identifier: <FILL>")
+        .replace(sub_orig.splitlines()[4], "GitHub Repository Link: <FILL>")
+        .replace(sub_orig.splitlines()[5], "Target Commit Hash: <FILL>")
+        + "## 8. AI Assistance Audit Log\n\n<FILL>Pending AI audit summary.</FILL>\n"
+    )
+    (tmp_path / "SUBMISSION.md").write_text(pre_p12, encoding="utf-8")
+    v02_pre = check_v02_submission_md(tmp_path)
+    assert v02_pre.status == "FAIL"
+    assert "<FILL>" in v02_pre.evidence
+
+    # Once candidate fields & Section 8 are filled, V02 PASSES
     filled = populate_submission_fields(
-        sub_orig,
+        pre_p12,
         name="Ada Lovelace",
         college="IIT Madras",
         roll="CS22B001",

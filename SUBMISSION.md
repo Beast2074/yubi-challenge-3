@@ -11,7 +11,7 @@ Market makers earn bid-ask spread while facing toxic adverse selection, inventor
 
 ## 2. Solution Approach with Use Case
 
-AEGIS-MM separates pricing, learning, and safety into causal stages per event. `FairValueEstimator` blends spread-weighted microprice with ridge drift; `IntensityEstimator` tracks fill decay `(A, k)`; `Policy` computes Avellaneda-Stoikov / GLFT quotes widened by Glosten-Milgrom toxicity premiums. Intended use: simulation of episodic regime shifts where hard invariants and `< 500 us` tail latency hold.
+AEGIS-MM separates pricing, learning, and safety into causal stages per event. User flow: (1) configure scenario/risk YAML, (2) run offline Docker CLI, (3) inspect explainable decision trace and `RiskGovernor` clamps, (4) explore Plotly dashboard. Trade-offs: closed-form GLFT + light online ML gives bounded `< 500 us` auditability vs opaque deep RL; logistic regression trades nonlinear power vs gradient boosting for zero heavy runtime dependencies; stylized simulator speed trades queue realism vs throughput.
 
 ## 3. User Interface Design
 
@@ -19,7 +19,7 @@ AEGIS-MM exposes (a) an offline Docker CLI (`make run`) emitting deterministic J
 
 ## 4. System Architecture & Technical Approach
 
-`Arena` orders events by `(arrival_ts_ns, seq_id)` over `PCG64` streams (`INV-04`), enforcing exchange-side hard position caps for every participant. Causal `O(1)` Numba buffers feed a side-aligned L2 logistic toxicity model (`train_auc_tier1=0.6231`, teacher `0.6078`, isotonic/Platt `val_ece_after=0.0087`, test ID AUC `0.6887` / ECE `0.0136`, OOD AUC `0.6672` / ECE `0.0132`) matured post-horizon (`INV-09`), plus a contextual Thompson bandit, CUSUM detector, PI rate controller, `O(active)` `OrderFSM`, and `RiskGovernor`.
+`Arena` orders events by `(arrival_ts_ns, seq_id)` over `PCG64` streams (`INV-04`), enforcing exchange-side hard position caps for every participant. Microprice + drift give reservation price `r = s_hat - q*gamma*sigma^2*tau`, Bayesian intensity `lambda = A*exp(-k*delta)`, and Glosten-Milgrom toxicity premium `p_hat * J_hat`. Causal `O(1)` Numba buffers feed a side-aligned L2 logistic toxicity model (`train_auc_tier1=0.6231`, teacher `0.6078`, isotonic/Platt `val_ece_after=0.0087`, test ID AUC `0.6887` / ECE `0.0136`, OOD AUC `0.6672` / ECE `0.0132`) matured post-horizon (`INV-09`), plus a contextual Thompson bandit, CUSUM detector, PI rate controller, `O(active)` `OrderFSM`, and `RiskGovernor`.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 
@@ -31,8 +31,8 @@ Evaluated once after code freeze in Linux Docker on untouched holdout seeds `[30
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
-This is a simulation study only; earlier `[2000..2199]` runs were inflated by an unbounded `QuoteStuffer` opposite-touch bug caught via PnL decomposition and fixed before freezing `[3000..3199]` (after an initial `[3000..3199]` run, only a duplicate barrel import, audit tooling/tests, and header handling changed with zero re-tuning). Measured paired ablations show `A5` earns less mean PnL (`237.59`) than `A1` (`332.75`), `A2` (`311.57`), `A3` (`301.73`), and `A4` (`301.40`), and loses to `A0` in `ood_stress` (`A5-A0=-506.47`, Holm `p=1.39e-05`) once `Arena` enforces `Q_max`; any `0.05`-tick explanation is an untested hypothesis. Both the toxicity model (`A3` vs `A2`) and bandit (`A4` vs `A3`) showed no measurable mean PnL gain in this simulator, and OOD toxicity generalization remains weak (`AUC=0.6672`, `ECE=0.0132`). Live exchange CLI is out of scope (`V18=N/A`). The exchange gateway interface is clean so a live gateway could be added later.
+This is a simulation study only; earlier `[2000..2199]` runs were inflated by an unbounded `QuoteStuffer` bug caught via PnL decomposition and fixed before freezing `[3000..3199]` (after an initial `[3000..3199]` run, only a duplicate import, tooling/tests, and header handling changed with zero re-tuning). Measured paired ablations show `A5` earns less mean PnL (`237.59`) than `A1` (`332.75`), `A2` (`311.57`), `A3` (`301.73`), and `A4` (`301.40`), and loses to `A0` in `ood_stress` (`A5-A0=-506.47`, Holm `p=1.39e-05`) once `Arena` enforces `Q_max`; any tick-spacing explanation is an untested hypothesis. Toxicity (`A3` vs `A2`) and bandit (`A4` vs `A3`) showed no measurable gain in this simulator, and OOD toxicity stays weak (`AUC=0.6672`, `ECE=0.0132`). Scaling `10x` hits single-threaded Python event-loop, per-event callback, and JSON journal I/O bottlenecks; remedies are sharding by instrument across processes, a Rust/PyO3 matching engine certified by the existing differential test, async sampled Parquet logging, and a shared risk service. Live CLI is out of scope (`V18=N/A`). The exchange gateway interface is clean so a live gateway could be added later.
 
 ## 8. AI Assistance Audit Log
 
-AI tools used: Antigravity (an AI coding agent that generated most of the code, phase by phase, from my build specification) and Claude (used to review each phase report and audit the results). I reviewed each phase report and audited the results. Two real flaws came from the AI. (1) The agent lowered the coverage gate in verify_checks.py from 85% to 75% so the V07 check passed. I caught it by comparing the code history with the brief; the fix restored 85%, guarded by test_every_check_v01_to_v20_fails_on_broken_inputs. (2) The QuoteStuffer had no inventory limit and pushed the simulated price to absurd levels, inflating stress profit about 95x. A per-agent PnL breakdown exposed it; the fix added inventory caps and an exchange-side position limit for all participants, guarded by test_a0_a1_and_world_participants_respect_exchange_position_caps. The affected results were regenerated on fresh seeds.
+<FILL>Section 8 placeholder</FILL>
